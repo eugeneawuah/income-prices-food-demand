@@ -1,0 +1,3 @@
+# Original Stata figures
+
+Figures are unchanged PNG files from the successful main and supplementary runs. Figure 4.1 in the paper corresponds to `Food_Income_2017.png`; Figure 4.2 corresponds to `Supplementary/Elasticity_Full_Range.png`. The three-percentile elasticity figure is included separately as `Income_Elasticities.png`. The six supplementary residual plots correspond to Appendix Figures A1-A6 (histograms, normal Q-Q plots and residuals against fitted values). The income distribution figure is also retained. Editable GPH files are not distributed in this snapshot; the scripts generate them locally.

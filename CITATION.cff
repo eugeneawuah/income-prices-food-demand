@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this study, please cite the working paper and its source data."
+title: "Income, Prices and Food Demand: A Cross-Sectional Analysis of 171 Economies in 2017"
+type: dataset
+authors:
+  - family-names: Awuah
+    given-names: Eugene Kwesi
+version: "1.0"
+repository-code: "https://github.com/awuaheugene48-lab/income-prices-food-demand"
+preferred-citation:
+  type: report
+  title: "Income, Prices and Food Demand: A Cross-Sectional Analysis of 171 Economies in 2017"
+  authors:
+    - family-names: Awuah
+      given-names: Eugene Kwesi
+  year: 2026
+  url: "https://github.com/awuaheugene48-lab/income-prices-food-demand"

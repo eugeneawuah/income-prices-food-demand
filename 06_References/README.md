@@ -1,0 +1,11 @@
+# Data sources and references
+
+The manuscript contains its complete bibliography. No third-party journal articles are redistributed here.
+
+## Primary data attribution
+
+- **The World Bank: International Comparison Program 2021 (revised 2017 results).** [Dataset record](https://datacatalog.worldbank.org/search/dataset/0066092/international-comparison-program-2021); [ICP data](https://www.worldbank.org/en/programs/icp/data). The dataset is listed under Creative Commons Attribution 4.0.
+- **The World Bank: World Development Indicators.** [GDP per capita, PPP, constant 2021 international dollars](https://data.worldbank.org/indicator/NY.GDP.PCAP.PP.KD) (ICP, Eurostat, OECD, World Bank staff estimates, IMF and national accounts data); [population, total](https://data.worldbank.org/indicator/SP.POP.TOTL) (UN Population Division, national statistical offices, Eurostat and UN Statistics Division); [urban population share](https://data.worldbank.org/indicator/SP.URB.TOTL.IN.ZS) (UN Population Division, national definitions); [age dependency ratio](https://data.worldbank.org/indicator/SP.POP.DPND) (UN Population Division and World Bank staff estimates). Each indicator's current public metadata lists CC BY 4.0.
+- **The World Bank: historical income classifications (FY2018).** [Country and Lending Groups](https://datahelpdesk.worldbank.org/knowledgebase/articles/906519-world-bank-country-and-lending-groups). The supplied cleaned file selects historical classifications and combines lower- and upper-middle-income economies. The historical source workbook is not redistributed.
+
+See [World Bank terms for datasets](https://www.worldbank.org/ext/en/legal/terms-conditions/datasets), [data licensing](https://datacatalog.worldbank.org/public-licenses) and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The World Bank's data-provider attribution requirements and any dataset-specific conditions continue to apply. Public source metadata was checked during package preparation; the absent original Excel workbooks could not be inspected for their vintage-specific terms. Verify those terms before redistributing the original workbooks. This research is independent; no endorsement by the data providers is implied.

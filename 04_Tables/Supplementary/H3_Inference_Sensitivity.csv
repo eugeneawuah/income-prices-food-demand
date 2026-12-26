@@ -1,0 +1,9 @@
+vce,comparison,difference,se,ci_low,ci_high,F_stat,df_num,df_den,p_value,result
+HC1,Joint equality,,,,,4.1588202,2,153,.017427377,HC1: Joint equality
+HC1,Middle minus low,-.1617159990356415,.21202199,-.58058459,.25715259,,,153,.44679746,HC1: Middle minus low
+HC1,High minus low,-.583958116157447,.25089008,-1.0796142,-.088302106,,,153,.021246683,HC1: High minus low
+HC1,High minus middle,-.4222421171218054,.15686773,-.73214847,-.11233575,,,153,.007900171,HC1: High minus middle
+HC3,Joint equality,,,,,3.1037369,2,153,.047718901,HC3: Joint equality
+HC3,Middle minus low,-.1617159990356415,.26507908,-.6854037,.36197168,,,153,.54272246,HC3: Middle minus low
+HC3,High minus low,-.583958116157447,.30837053,-1.193172,.025255732,,,153,.060153842,HC3: High minus low
+HC3,High minus middle,-.4222421171218054,.17868122,-.77524298,-.069241233,,,153,.019379752,HC3: High minus middle

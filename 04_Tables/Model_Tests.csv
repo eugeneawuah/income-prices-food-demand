@@ -1,0 +1,6 @@
+test,statistic,df_num,df_den,p_value
+Quadratic income term equals zero,36.99741699880538,1,164,8.0542470e-09
+All three income slopes equal,4.158820352204682,2,153,.017427377
+Baseline constant error variance,9.570157127251093,5,,.088372104
+Baseline fitted powers jointly zero,21.69767564098089,2,163,4.4182165e-09
+Quadratic fitted powers jointly zero,.8452811124364992,2,162,.43132171

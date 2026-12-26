@@ -1,0 +1,1127 @@
+------------------------------------------------------------------------------------------------------------------------
+      name:  supplementary
+       log:  [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Additional_Analysis_Log.txt
+  log type:  text
+ opened on:  21 Nov 2026, 01:43:58
+
+. capture which esttab
+
+. if _rc {
+.     ssc install estout
+. }
+
+. 
+. * Helper to export a numerical results dataset as a labelled RTF table.
+. capture program drop fdextra_table
+
+. program define fdextra_table
+  1.     syntax varlist(numeric), ROWLABEL(varname) USING(string) TITLE(string) NOTE(string)
+  2.     tempvar rowid
+  3.     generate str16 `rowid' = "r" + string(_n)
+  4.     local labs
+  5.     forvalues i = 1/`=_N' {
+  6.         local lbl = `rowlabel'[`i']
+  7.         local labs `"`labs' r`i' "`lbl'""'
+  8.     }
+  9.     local heads
+ 10.     foreach v of local varlist {
+ 11.         local lbl : variable label `v'
+ 12.         if "`lbl'" == "" local lbl "`v'"
+ 13.         local heads `"`heads' "`lbl'""'
+ 14.     }
+ 15.     tempname tab
+ 16.     mkmat `varlist', matrix(`tab') rownames(`rowid')
+ 17.     esttab matrix(`tab', fmt(%9.4g)) using "`using'", replace rtf ///
+>         nomtitles nonumbers noobs nogaps coeflabels(`labs') collabels(`heads') ///
+>         title("`title'") addnotes("`note'") varwidth(30) modelwidth(11)
+ 18. end
+
+. 
+. use "`results_dir'/Food_Demand_2017_Final.dta", clear
+
+. isid country_code
+
+. assert year == 2017
+
+. assert !missing(ln_food_exp_pc, ln_gdp_pc_ppp, ln_relative_food_price, ///
+>     ln_population, urban_pct, dependency_ratio) if main_sample == 1
+
+. count if main_sample == 1
+  171
+
+. if r(N) != 171 display as error "Sample differs from the previously verified 171. Inspect data versions."
+
+. tabulate income_group if group_sample == 1
+
+ income_group |      Freq.     Percent        Cum.
+--------------+-----------------------------------
+   Low income |         26       15.20       15.20
+Middle income |         87       50.88       66.08
+  High income |         58       33.92      100.00
+--------------+-----------------------------------
+        Total |        171      100.00
+
+. 
+. local controls "ln_population urban_pct dependency_ratio"
+
+. local linear "ln_gdp_pc_ppp ln_relative_food_price `controls'"
+
+. local quad "c.log_income_c##c.log_income_c ln_relative_food_price `controls'"
+
+. 
+. capture drop log_income_c
+
+. quietly summarize ln_gdp_pc_ppp if main_sample == 1, meanonly
+
+. scalar fdextra_center = r(mean)
+
+. generate double log_income_c = ln_gdp_pc_ppp - scalar(fdextra_center)
+(9 missing values generated)
+
+. label variable ln_gdp_pc_ppp "Log GDP per capita"
+
+. label variable log_income_c "Centred log GDP per capita"
+
+. label variable ln_relative_food_price "Log relative food price"
+
+. label variable ln_population "Log population"
+
+. label variable urban_pct "Urban population (%)"
+
+. label variable dependency_ratio "Age dependency ratio (%)"
+
+. local coeflabels ln_gdp_pc_ppp "Log GDP per capita" ///
+>     log_income_c "Centred log GDP per capita" ///
+>     c.log_income_c#c.log_income_c "Centred log GDP per capita squared" ///
+>     ln_relative_food_price "Log relative food price" ln_population "Log population" ///
+>     urban_pct "Urban population (%)" dependency_ratio "Age dependency ratio (%)" ///
+>     _cons "Constant"
+
+. 
+. * 1. FIT BASELINE AND QUADRATIC MODELS WITH THE ORIGINAL HC1 STANDARD ERRORS.
+. regress ln_food_exp_pc `linear' if main_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(5, 165)         =     106.72
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.7724
+                                                Root MSE          =     .32715
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .4622336   .0596367     7.75   0.000     .3444841     .579983
+ln_relative_food_price |  -.3375969   .2054774    -1.64   0.102    -.7433008    .0681071
+         ln_population |   .0109754    .012904     0.85   0.396    -.0145027    .0364536
+             urban_pct |  -.0013465   .0016045    -0.84   0.403    -.0045146    .0018216
+      dependency_ratio |  -.0036127    .002502    -1.44   0.151    -.0085528    .0013273
+                 _cons |   2.829772   .6771536     4.18   0.000     1.492769    4.166775
+----------------------------------------------------------------------------------------
+
+. estimates store Extra_Base_HC1
+
+. regress ln_food_exp_pc `quad' if main_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(6, 164)         =     173.91
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8201
+                                                Root MSE          =     .29175
+
+-----------------------------------------------------------------------------------------------
+                              |               Robust
+               ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+------------------------------+----------------------------------------------------------------
+                 log_income_c |   .4132916   .0542338     7.62   0.000      .306205    .5203781
+                              |
+c.log_income_c#c.log_income_c |  -.1220644    .020068    -6.08   0.000    -.1616893   -.0824395
+                              |
+       ln_relative_food_price |  -.6794261   .1978802    -3.43   0.001    -1.070147   -.2887048
+                ln_population |   .0056267   .0128174     0.44   0.661    -.0196817    .0309351
+                    urban_pct |  -.0007762   .0014951    -0.52   0.604    -.0037284    .0021759
+             dependency_ratio |    .001284   .0024258     0.53   0.597    -.0035058    .0060737
+                        _cons |   7.300233   .2473282    29.52   0.000     6.811875    7.788592
+-----------------------------------------------------------------------------------------------
+
+. estimates store Extra_Quad_HC1
+
+. 
+. * 2. INCOME ELASTICITY OVER THE ENTIRE OBSERVED INCOME RANGE.
+. * Each lincom is b1 + 2*b2*centred_log_income.
+. * Intervals are pointwise 95% CIs, not a simultaneous confidence band.
+. quietly summarize log_income_c if main_sample == 1, detail
+
+. local xmin = r(min)
+
+. local xmax = r(max)
+
+. local income25 = r(p25)
+
+. local income50 = r(p50)
+
+. local income75 = r(p75)
+
+. tempname curve
+
+. postfile `curve' double gdp_pc_ppp elasticity ci_low ci_high ///
+>     using "`out_dir'/Elasticity_Full_Range.dta", replace
+
+. forvalues j = 0/60 {
+  2.     local x = `xmin' + (`xmax'-`xmin')*`j'/60
+  3.     quietly lincom log_income_c + (2*`x')*c.log_income_c#c.log_income_c
+  4.     post `curve' (exp(`x'+scalar(fdextra_center))) ///
+>         (r(estimate)) (r(lb)) (r(ub))
+  5. }
+
+. postclose `curve'
+
+. 
+. * Check predictions at actual observations, not just a plotting grid.
+. generate double predicted_income_elasticity = _b[log_income_c] + ///
+>     2*_b[c.log_income_c#c.log_income_c]*log_income_c if main_sample == 1
+(24 missing values generated)
+
+. count if main_sample == 1 & predicted_income_elasticity < 0
+  6
+
+. list country_code country_name gdp_pc_ppp predicted_income_elasticity ///
+>     if main_sample == 1 & predicted_income_elasticity < 0, noobs
+
+  +------------------------------------------------+
+  | count~de   country~me   gdp_pc_~p   predicte~y |
+  |------------------------------------------------|
+  |      BMU      Bermuda   96441.272   -.03457201 |
+  |      IRL      Ireland    87731.79   -.01146524 |
+  |      LUX   Luxembourg   132169.83   -.11151002 |
+  |      NOR       Norway   89664.909   -.01678607 |
+  |      QAT        Qatar   115064.94   -.07767598 |
+  |------------------------------------------------|
+  |      SGP    Singapore   117492.97   -.08277383 |
+  +------------------------------------------------+
+
+. if _b[c.log_income_c#c.log_income_c] < 0 {
+.     scalar zero_elasticity_gdp = exp(scalar(fdextra_center) - ///
+>         _b[log_income_c]/(2*_b[c.log_income_c#c.log_income_c]))
+.     display "Fitted elasticity crosses zero at GDP per capita: " scalar(zero_elasticity_gdp)
+Fitted elasticity crosses zero at GDP per capita: 83706.815
+.     display "This is a quadratic-model feature, not an established economic satiation threshold."
+This is a quadratic-model feature, not an established economic satiation threshold.
+. }
+
+. preserve
+
+. keep if main_sample == 1
+(24 observations deleted)
+
+. keep country_code country_name gdp_pc_ppp predicted_income_elasticity
+
+. export delimited using "`out_dir'/Elasticity_By_Economy.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Elasticity_By_Economy.csv saved
+
+. restore
+
+. 
+. preserve
+
+. use "`out_dir'/Elasticity_Full_Range.dta", clear
+
+. export delimited using "`out_dir'/Elasticity_Full_Range.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Elasticity_Full_Range.csv saved
+
+. twoway (rarea ci_low ci_high gdp_pc_ppp, color(gs13)) ///
+>     (line elasticity gdp_pc_ppp, lcolor(navy) lwidth(medthick)), ///
+>     xscale(log) xlabel(1000 2500 5000 10000 25000 50000 100000, format(%9.0fc)) ///
+>     yline(0 1, lpattern(dash) lcolor(gs8)) ///
+>     xtitle("GDP per capita, PPP (log scale)") ytitle("Estimated income elasticity") ///
+>     title("Income responsiveness across the observed income range") ///
+>     legend(order(2 "Estimated elasticity" 1 "Pointwise 95% CI")) ///
+>     note("Quadratic model; HC1 robust standard errors. No extrapolation beyond sample range.") ///
+>     name(extra_elasticity, replace)
+
+. graph save extra_elasticity "`out_dir'/Elasticity_Full_Range.gph", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Elasticity_Full_Range.gph saved
+
+. graph export "`out_dir'/Elasticity_Full_Range.png", width(2400) replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Elasticity_Full_Range.png saved as
+    PNG format
+
+. restore
+
+. 
+. histogram gdp_pc_ppp if main_sample == 1, percent ///
+>     xtitle("GDP per capita, PPP") ytitle("Percent of economies") ///
+>     title("Distribution of income in the estimation sample") ///
+>     name(extra_income_distribution, replace)
+(bin=13, start=1020.8498, width=10088.383)
+
+. graph save extra_income_distribution "`out_dir'/Income_Distribution.gph", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Income_Distribution.gph saved
+
+. graph export "`out_dir'/Income_Distribution.png", width(2400) replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Income_Distribution.png saved as
+    PNG format
+
+. 
+. * 3. FORMAL NECESSITY TESTS.
+. * Positive elasticity alone does not show that food is a necessity.
+. * H0 for p_positive: elasticity <= 0; H1: elasticity > 0.
+. * H0 for p_below_one: elasticity >= 1; H1: elasticity < 1.
+. * The intersection-union p-value for 0 < elasticity < 1 is the larger p-value.
+. * Tests are pointwise; no multiple-comparison adjustment across income percentiles.
+. tempname necessity
+
+. postfile `necessity' str24 evaluation double gdp_pc_ppp elasticity se ci_low ci_high ///
+>     p_positive p_below_one p_necessity using "`out_dir'/Necessity_Tests.dta", replace
+
+. 
+. estimates restore Extra_Base_HC1
+(results Extra_Base_HC1 are active now)
+
+. lincom ln_gdp_pc_ppp
+
+ ( 1)  ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |   .4622336   .0596367     7.75   0.000     .3444841     .579983
+------------------------------------------------------------------------------
+
+. local b = r(estimate)
+
+. local s = r(se)
+
+. local lo = r(lb)
+
+. local hi = r(ub)
+
+. local ppos = ttail(e(df_r), `b'/`s')
+
+. local pone = ttail(e(df_r), (1-`b')/`s')
+
+. post `necessity' ("Baseline (constant)") (.) (`b') (`s') (`lo') (`hi') ///
+>     (`ppos') (`pone') (max(`ppos',`pone'))
+
+. test ln_gdp_pc_ppp = 1
+
+ ( 1)  ln_gdp_pc_ppp = 1
+
+       F(  1,   165) =   81.31
+            Prob > F =    0.0000
+
+. 
+. estimates restore Extra_Quad_HC1
+(results Extra_Quad_HC1 are active now)
+
+. foreach q in 25 50 75 {
+  2.     local x = `income`q''
+  3.     lincom log_income_c + (2*`x')*c.log_income_c#c.log_income_c
+  4.     local b = r(estimate)
+  5.     local s = r(se)
+  6.     local lo = r(lb)
+  7.     local hi = r(ub)
+  8.     local ppos = ttail(e(df_r), `b'/`s')
+  9.     local pone = ttail(e(df_r), (1-`b')/`s')
+ 10.     post `necessity' ("Quadratic: percentile `q'") ///
+>         (exp(`x'+scalar(fdextra_center))) (`b') (`s') (`lo') (`hi') ///
+>         (`ppos') (`pone') (max(`ppos',`pone'))
+ 11. }
+
+ ( 1)  log_income_c - 1.852343*c.log_income_c#c.log_income_c = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |   .6393966    .057398    11.14   0.000     .5260622     .752731
+------------------------------------------------------------------------------
+
+ ( 1)  log_income_c + .1152838*c.log_income_c#c.log_income_c = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |   .3992195   .0548696     7.28   0.000     .2908775    .5075615
+------------------------------------------------------------------------------
+
+ ( 1)  log_income_c + 1.803385*c.log_income_c#c.log_income_c = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |   .1931626   .0724737     2.67   0.008     .0500607    .3362645
+------------------------------------------------------------------------------
+
+. postclose `necessity'
+
+. preserve
+
+. use "`out_dir'/Necessity_Tests.dta", clear
+
+. export delimited using "`out_dir'/Necessity_Tests.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Necessity_Tests.csv saved
+
+. label variable elasticity "Elasticity"
+
+. label variable se "Robust SE"
+
+. label variable ci_low "95% CI lower"
+
+. label variable ci_high "95% CI upper"
+
+. label variable p_positive "p: eta > 0"
+
+. label variable p_below_one "p: eta < 1"
+
+. label variable p_necessity "p: 0 < eta < 1"
+
+. fdextra_table elasticity se ci_low ci_high p_positive p_below_one p_necessity, ///
+>     rowlabel(evaluation) using("`out_dir'/Table_Necessity_Tests.rtf") ///
+>     title("Supplementary table 1. Tests that food is a necessity") ///
+>     note("HC1 robust inference. Directional tests and intersection-union necessity test; pointwise, unadjusted across 
+> evaluation points. GDP levels are in the accompanying CSV.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_Necessity_Tests.r
+> tf)
+
+. restore
+
+. 
+. * 4. HC3 INFERENCE SENSITIVITY: SAME EQUATIONS AND SAMPLES, DIFFERENT VCE.
+. regress ln_food_exp_pc `linear' if main_sample == 1, vce(hc3)
+
+Linear regression                               Number of obs     =        171
+                                                F(5, 165)         =     102.00
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.7724
+                                                Root MSE          =     .32715
+
+----------------------------------------------------------------------------------------
+                       |             Robust HC3
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .4622336   .0616868     7.49   0.000     .3404364    .5840307
+ln_relative_food_price |  -.3375969   .2133177    -1.58   0.115     -.758781    .0835872
+         ln_population |   .0109754   .0133667     0.82   0.413    -.0154163    .0373672
+             urban_pct |  -.0013465   .0016504    -0.82   0.416    -.0046052    .0019122
+      dependency_ratio |  -.0036127   .0025772    -1.40   0.163    -.0087014    .0014759
+                 _cons |   2.829772   .7012507     4.04   0.000      1.44519    4.214353
+----------------------------------------------------------------------------------------
+
+. estimates store Extra_Base_HC3
+
+. regress ln_food_exp_pc `quad' if main_sample == 1, vce(hc3)
+
+Linear regression                               Number of obs     =        171
+                                                F(6, 164)         =     162.57
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8201
+                                                Root MSE          =     .29175
+
+-----------------------------------------------------------------------------------------------
+                              |             Robust HC3
+               ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+------------------------------+----------------------------------------------------------------
+                 log_income_c |   .4132916   .0565667     7.31   0.000     .3015986    .5249845
+                              |
+c.log_income_c#c.log_income_c |  -.1220644   .0211487    -5.77   0.000    -.1638231   -.0803056
+                              |
+       ln_relative_food_price |  -.6794261   .2078919    -3.27   0.001    -1.089916   -.2689363
+                ln_population |   .0056267   .0133071     0.42   0.673    -.0206486    .0319021
+                    urban_pct |  -.0007762   .0015444    -0.50   0.616    -.0038257    .0022732
+             dependency_ratio |    .001284   .0025044     0.51   0.609    -.0036611    .0062291
+                        _cons |   7.300233   .2562257    28.49   0.000     6.794307     7.80616
+-----------------------------------------------------------------------------------------------
+
+. estimates store Extra_Quad_HC3
+
+. esttab Extra_Base_HC1 Extra_Base_HC3 Extra_Quad_HC1 Extra_Quad_HC3 ///
+>     using "`out_dir'/Table_HC1_HC3_Main.rtf", replace rtf ///
+>     mtitles("Baseline HC1" "Baseline HC3" "Quadratic HC1" "Quadratic HC3") ///
+>     b(3) se(3) onecell nogaps nonumbers coeflabels(`coeflabels') ///
+>     star(* 0.10 ** 0.05 *** 0.01) stats(N r2, fmt(0 3)) ///
+>     title("Supplementary table 2. Sensitivity to HC3 inference") ///
+>     addnotes("Dependent variable: log food expenditure per capita. Standard errors in parentheses. Point estimates are
+>  unchanged by the VCE choice.") ///
+>     varwidth(30) modelwidth(12)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_HC1_HC3_Main.rtf)
+
+. 
+. foreach g in 1 2 3 {
+  2.     regress ln_food_exp_pc `linear' if group_sample == 1 & income_group == `g', vce(robust)
+  3.     estimates store Extra_G`g'_HC1
+  4.     regress ln_food_exp_pc `linear' if group_sample == 1 & income_group == `g', vce(hc3)
+  5.     estimates store Extra_G`g'_HC3
+  6.     esttab Extra_G`g'_HC1 Extra_G`g'_HC3 ///
+>         using "`out_dir'/Table_Group`g'_HC1_HC3.rtf", replace rtf ///
+>         mtitles("HC1 robust" "HC3") b(3) se(3) onecell nogaps nonumbers ///
+>         coeflabels(`coeflabels') star(* 0.10 ** 0.05 *** 0.01) ///
+>         stats(N r2, fmt(0 3)) title("Income group `g': HC1 versus HC3 (1=low; 2=middle; 3=high)") ///
+>         addnotes("Dependent variable: log food expenditure per capita. Standard errors in parentheses.") ///
+>         varwidth(30) modelwidth(12)
+  7. }
+
+Linear regression                               Number of obs     =         26
+                                                F(5, 20)          =      14.84
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.7214
+                                                Root MSE          =     .29608
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .7177007   .2200924     3.26   0.004     .2585959    1.176805
+ln_relative_food_price |  -1.513761   .5835009    -2.59   0.017    -2.730922   -.2965994
+         ln_population |  -.0693762   .0470667    -1.47   0.156    -.1675557    .0288033
+             urban_pct |   .0039596    .004794     0.83   0.419    -.0060405    .0139597
+      dependency_ratio |  -.0073621   .0082103    -0.90   0.381    -.0244885    .0097642
+                 _cons |   2.706357   2.395341     1.13   0.272    -2.290237    7.702952
+----------------------------------------------------------------------------------------
+
+Linear regression                               Number of obs     =         26
+                                                F(5, 20)          =       9.15
+                                                Prob > F          =     0.0001
+                                                R-squared         =     0.7214
+                                                Root MSE          =     .29608
+
+----------------------------------------------------------------------------------------
+                       |             Robust HC3
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .7177007   .2582947     2.78   0.012     .1789073    1.256494
+ln_relative_food_price |  -1.513761   .7375685    -2.05   0.053    -3.052302    .0247801
+         ln_population |  -.0693762    .066584    -1.04   0.310     -.208268    .0695156
+             urban_pct |   .0039596   .0064971     0.61   0.549    -.0095931    .0175124
+      dependency_ratio |  -.0073621   .0097313    -0.76   0.458    -.0276613    .0129371
+                 _cons |   2.706357   2.890956     0.94   0.360    -3.324071    8.736786
+----------------------------------------------------------------------------------------
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_Group1_HC1_HC3.rt
+> f)
+
+Linear regression                               Number of obs     =         87
+                                                F(5, 81)          =      37.87
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.5795
+                                                Root MSE          =     .29499
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .5559847   .0563786     9.86   0.000     .4438091    .6681603
+ln_relative_food_price |  -.3090932   .3417287    -0.90   0.368    -.9890261    .3708398
+         ln_population |  -.0081254    .016636    -0.49   0.627    -.0412258    .0249749
+             urban_pct |  -.0023764   .0020229    -1.17   0.244    -.0064012    .0016485
+      dependency_ratio |  -.0016861   .0031682    -0.53   0.596    -.0079898    .0046176
+                 _cons |   2.277868   .6796613     3.35   0.001      .925555    3.630181
+----------------------------------------------------------------------------------------
+
+Linear regression                               Number of obs     =         87
+                                                F(5, 81)          =      34.07
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.5795
+                                                Root MSE          =     .29499
+
+----------------------------------------------------------------------------------------
+                       |             Robust HC3
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .5559847   .0595882     9.33   0.000     .4374228    .6745466
+ln_relative_food_price |  -.3090932    .372139    -0.83   0.409    -1.049533    .4313466
+         ln_population |  -.0081254   .0176893    -0.46   0.647    -.0433217    .0270708
+             urban_pct |  -.0023764   .0021556    -1.10   0.274    -.0066654    .0019127
+      dependency_ratio |  -.0016861   .0033266    -0.51   0.614     -.008305    .0049328
+                 _cons |   2.277868   .7227495     3.15   0.002      .839823    3.715913
+----------------------------------------------------------------------------------------
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_Group2_HC1_HC3.rt
+> f)
+
+Linear regression                               Number of obs     =         58
+                                                F(5, 52)          =       6.69
+                                                Prob > F          =     0.0001
+                                                R-squared         =     0.4518
+                                                Root MSE          =      .2524
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .1337426   .1457974     0.92   0.363    -.1588213    .4263065
+ln_relative_food_price |  -.6793668   .3459946    -1.96   0.055    -1.373656    .0149223
+         ln_population |   .0188772   .0197265     0.96   0.343     -.020707    .0584614
+             urban_pct |   .0017157   .0026645     0.64   0.522     -.003631    .0070623
+      dependency_ratio |   .0095225   .0037953     2.51   0.015     .0019067    .0171382
+                 _cons |   5.350217   1.551563     3.45   0.001     2.236778    8.463656
+----------------------------------------------------------------------------------------
+
+Linear regression                               Number of obs     =         58
+                                                F(5, 52)          =       5.37
+                                                Prob > F          =     0.0005
+                                                R-squared         =     0.4518
+                                                Root MSE          =      .2524
+
+----------------------------------------------------------------------------------------
+                       |             Robust HC3
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .1337426   .1684524     0.79   0.431    -.2042819    .4717671
+ln_relative_food_price |  -.6793668   .3974131    -1.71   0.093    -1.476834    .1181009
+         ln_population |   .0188772   .0223063     0.85   0.401    -.0258837     .063638
+             urban_pct |   .0017157   .0029844     0.57   0.568    -.0042729    .0077043
+      dependency_ratio |   .0095225   .0043044     2.21   0.031     .0008851    .0181599
+                 _cons |   5.350217   1.790255     2.99   0.004     1.757807    8.942627
+----------------------------------------------------------------------------------------
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_Group3_HC1_HC3.rt
+> f)
+
+. 
+. * Repeat H3 equality and pairwise tests using both variance estimators.
+. tempname h3
+
+. postfile `h3' str8 vce str28 comparison double difference se ci_low ci_high ///
+>     F_stat df_num df_den p_value using "`out_dir'/H3_Inference_Sensitivity.dta", replace
+
+. foreach v in robust hc3 {
+  2.     regress ln_food_exp_pc ib1.income_group##c.(ln_gdp_pc_ppp ///
+>         ln_relative_food_price ln_population urban_pct dependency_ratio) ///
+>         if group_sample == 1, vce(`v')
+  3.     estimates store Extra_H3_`v'
+  4.     test (2.income_group#c.ln_gdp_pc_ppp = 0) (3.income_group#c.ln_gdp_pc_ppp = 0)
+  5.     post `h3' ("`v'") ("Joint equality") (.) (.) (.) (.) (r(F)) (r(df)) (r(df_r)) (r(p))
+  6.     lincom 2.income_group#c.ln_gdp_pc_ppp
+  7.     post `h3' ("`v'") ("Middle minus low") (r(estimate)) (r(se)) (r(lb)) (r(ub)) (.) (.) (e(df_r)) (r(p))
+  8.     lincom 3.income_group#c.ln_gdp_pc_ppp
+  9.     post `h3' ("`v'") ("High minus low") (r(estimate)) (r(se)) (r(lb)) (r(ub)) (.) (.) (e(df_r)) (r(p))
+ 10.     lincom 3.income_group#c.ln_gdp_pc_ppp - 2.income_group#c.ln_gdp_pc_ppp
+ 11.     post `h3' ("`v'") ("High minus middle") (r(estimate)) (r(se)) (r(lb)) (r(ub)) (.) (.) (e(df_r)) (r(p))
+ 12. }
+
+Linear regression                               Number of obs     =        171
+                                                F(17, 153)        =      93.85
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8438
+                                                Root MSE          =     .28139
+
+-------------------------------------------------------------------------------------------------------
+                                      |               Robust
+                       ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+--------------------------------------+----------------------------------------------------------------
+                         income_group |
+                       Middle income  |  -.4284897   2.326695    -0.18   0.854    -5.025086    4.168107
+                         High income  |    2.64386   2.710177     0.98   0.331    -2.710341     7.99806
+                                      |
+                        ln_gdp_pc_ppp |   .7177007   .2040731     3.52   0.001     .3145358    1.120866
+               ln_relative_food_price |  -1.513761    .541031    -2.80   0.006    -2.582617   -.4449052
+                        ln_population |  -.0693762    .043641    -1.59   0.114    -.1555929    .0168405
+                            urban_pct |   .0039596   .0044451     0.89   0.374     -.004822    .0127413
+                     dependency_ratio |  -.0073621   .0076127    -0.97   0.335    -.0224017    .0076775
+                                      |
+         income_group#c.ln_gdp_pc_ppp |
+                       Middle income  |   -.161716    .212022    -0.76   0.447    -.5805846    .2571526
+                         High income  |  -.5839581   .2508901    -2.33   0.021    -1.079614   -.0883021
+                                      |
+income_group#c.ln_relative_food_price |
+                       Middle income  |   1.204668   .6436074     1.87   0.063    -.0668369    2.476172
+                         High income  |   .8343941   .6423937     1.30   0.196    -.4347127    2.103501
+                                      |
+         income_group#c.ln_population |
+                       Middle income  |   .0612508   .0468243     1.31   0.193    -.0312549    .1537565
+                         High income  |   .0882534   .0479005     1.84   0.067    -.0063785    .1828852
+                                      |
+             income_group#c.urban_pct |
+                       Middle income  |   -.006336   .0049007    -1.29   0.198    -.0160177    .0033457
+                         High income  |  -.0022439   .0051839    -0.43   0.666    -.0124851    .0079973
+                                      |
+      income_group#c.dependency_ratio |
+                       Middle income  |    .005676   .0082703     0.69   0.494    -.0106627    .0220147
+                         High income  |   .0168846    .008508     1.98   0.049     .0000762     .033693
+                                      |
+                                _cons |   2.706357   2.220998     1.22   0.225    -1.681424    7.094139
+-------------------------------------------------------------------------------------------------------
+
+ ( 1)  2.income_group#c.ln_gdp_pc_ppp = 0
+ ( 2)  3.income_group#c.ln_gdp_pc_ppp = 0
+
+       F(  2,   153) =    4.16
+            Prob > F =    0.0174
+
+ ( 1)  2.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |   -.161716    .212022    -0.76   0.447    -.5805846    .2571526
+------------------------------------------------------------------------------
+
+ ( 1)  3.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |  -.5839581   .2508901    -2.33   0.021    -1.079614   -.0883021
+------------------------------------------------------------------------------
+
+ ( 1)  - 2.income_group#c.ln_gdp_pc_ppp + 3.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |  -.4222421   .1568677    -2.69   0.008    -.7321485   -.1123358
+------------------------------------------------------------------------------
+
+Linear regression                               Number of obs     =        171
+                                                F(17, 153)        =      72.11
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8438
+                                                Root MSE          =     .28139
+
+-------------------------------------------------------------------------------------------------------
+                                      |             Robust HC3
+                       ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+--------------------------------------+----------------------------------------------------------------
+                         income_group |
+                       Middle income  |  -.4284897   2.979932    -0.14   0.886    -6.315614    5.458635
+                         High income  |    2.64386   3.400388     0.78   0.438    -4.073915    9.361634
+                                      |
+                        ln_gdp_pc_ppp |   .7177007   .2582947     2.78   0.006     .2074161    1.227985
+               ln_relative_food_price |  -1.513761   .7375685    -2.05   0.042    -2.970894   -.0566277
+                        ln_population |  -.0693762    .066584    -1.04   0.299    -.2009189    .0621665
+                            urban_pct |   .0039596   .0064971     0.61   0.543     -.008876    .0167952
+                     dependency_ratio |  -.0073621   .0097313    -0.76   0.450    -.0265873     .011863
+                                      |
+         income_group#c.ln_gdp_pc_ppp |
+                       Middle income  |   -.161716   .2650791    -0.61   0.543    -.6854037    .3619717
+                         High income  |  -.5839581   .3083705    -1.89   0.060    -1.193172    .0252557
+                                      |
+income_group#c.ln_relative_food_price |
+                       Middle income  |   1.204668   .8261324     1.46   0.147    -.4274314    2.836767
+                         High income  |   .8343941   .8378212     1.00   0.321    -.8207974    2.489586
+                                      |
+         income_group#c.ln_population |
+                       Middle income  |   .0612508   .0688937     0.89   0.375    -.0748549    .1973565
+                         High income  |   .0882534   .0702211     1.26   0.211    -.0504747    .2269814
+                                      |
+             income_group#c.urban_pct |
+                       Middle income  |   -.006336   .0068454    -0.93   0.356    -.0198596    .0071877
+                         High income  |  -.0022439   .0071498    -0.31   0.754    -.0163689     .011881
+                                      |
+      income_group#c.dependency_ratio |
+                       Middle income  |    .005676   .0102842     0.55   0.582    -.0146414    .0259934
+                         High income  |   .0168846   .0106408     1.59   0.115    -.0041373    .0379065
+                                      |
+                                _cons |   2.706357   2.890956     0.94   0.351    -3.004987    8.417702
+-------------------------------------------------------------------------------------------------------
+
+ ( 1)  2.income_group#c.ln_gdp_pc_ppp = 0
+ ( 2)  3.income_group#c.ln_gdp_pc_ppp = 0
+
+       F(  2,   153) =    3.10
+            Prob > F =    0.0477
+
+ ( 1)  2.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |   -.161716   .2650791    -0.61   0.543    -.6854037    .3619717
+------------------------------------------------------------------------------
+
+ ( 1)  3.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |  -.5839581   .3083705    -1.89   0.060    -1.193172    .0252557
+------------------------------------------------------------------------------
+
+ ( 1)  - 2.income_group#c.ln_gdp_pc_ppp + 3.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |  -.4222421   .1786812    -2.36   0.019     -.775243   -.0692412
+------------------------------------------------------------------------------
+
+. postclose `h3'
+
+. preserve
+
+. use "`out_dir'/H3_Inference_Sensitivity.dta", clear
+
+. replace vce = "HC1" if vce == "robust"
+(4 real changes made)
+
+. replace vce = "HC3" if vce == "hc3"
+(4 real changes made)
+
+. generate str44 result = vce + ": " + comparison
+
+. export delimited using "`out_dir'/H3_Inference_Sensitivity.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/H3_Inference_Sensitivity.csv saved
+
+. label variable difference "Difference"
+
+. label variable se "SE"
+
+. label variable F_stat "Joint F"
+
+. label variable df_den "Residual df"
+
+. label variable p_value "p-value"
+
+. fdextra_table difference se F_stat df_den p_value, rowlabel(result) ///
+>     using("`out_dir'/Table_H3_HC1_HC3.rtf") ///
+>     title("Supplementary table 3. H3 inference sensitivity") ///
+>     note("Pairwise tests are two-sided and unadjusted. Joint equality tests do not test an ordered alternative. Missin
+> g entries are inapplicable.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_H3_HC1_HC3.rtf)
+
+. restore
+
+. 
+. * 5. ALTERNATIVE BUDGET PROXY: TOTAL HOUSEHOLD AND NPISH CONSUMPTION.
+. * This changes the economic interpretation: expenditure elasticity, not GDP elasticity.
+. * Food is a component of the total; part-whole dependence prevents a causal reading.
+. * PPP adjustment is also shared. This is a supplementary measurement check.
+. generate byte budget_sample = main_sample == 1 & ///
+>     household_exp_pc > 0 & !missing(household_exp_pc)
+
+. count if budget_sample == 1
+  171
+
+. generate double ln_household_budget = ln(household_exp_pc) if budget_sample == 1
+(24 missing values generated)
+
+. quietly summarize ln_household_budget if budget_sample == 1, meanonly
+
+. generate double log_budget_c = ln_household_budget - r(mean) if budget_sample == 1
+(24 missing values generated)
+
+. label variable ln_household_budget "Log household consumption per capita"
+
+. label variable log_budget_c "Centred log household consumption"
+
+. 
+. * Refit GDP models on EXACTLY the same sample for a fair comparison.
+. regress ln_food_exp_pc `linear' if budget_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(5, 165)         =     106.72
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.7724
+                                                Root MSE          =     .32715
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .4622336   .0596367     7.75   0.000     .3444841     .579983
+ln_relative_food_price |  -.3375969   .2054774    -1.64   0.102    -.7433008    .0681071
+         ln_population |   .0109754    .012904     0.85   0.396    -.0145027    .0364536
+             urban_pct |  -.0013465   .0016045    -0.84   0.403    -.0045146    .0018216
+      dependency_ratio |  -.0036127    .002502    -1.44   0.151    -.0085528    .0013273
+                 _cons |   2.829772   .6771536     4.18   0.000     1.492769    4.166775
+----------------------------------------------------------------------------------------
+
+. estimates store Extra_GDP_Common
+
+. regress ln_food_exp_pc `quad' if budget_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(6, 164)         =     173.91
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8201
+                                                Root MSE          =     .29175
+
+-----------------------------------------------------------------------------------------------
+                              |               Robust
+               ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+------------------------------+----------------------------------------------------------------
+                 log_income_c |   .4132916   .0542338     7.62   0.000      .306205    .5203781
+                              |
+c.log_income_c#c.log_income_c |  -.1220644    .020068    -6.08   0.000    -.1616893   -.0824395
+                              |
+       ln_relative_food_price |  -.6794261   .1978802    -3.43   0.001    -1.070147   -.2887048
+                ln_population |   .0056267   .0128174     0.44   0.661    -.0196817    .0309351
+                    urban_pct |  -.0007762   .0014951    -0.52   0.604    -.0037284    .0021759
+             dependency_ratio |    .001284   .0024258     0.53   0.597    -.0035058    .0060737
+                        _cons |   7.300233   .2473282    29.52   0.000     6.811875    7.788592
+-----------------------------------------------------------------------------------------------
+
+. estimates store Extra_GDPQ_Common
+
+. regress ln_food_exp_pc ln_household_budget ln_relative_food_price `controls' ///
+>     if budget_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(5, 165)         =     185.88
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8505
+                                                Root MSE          =     .26513
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+   ln_household_budget |   .6804818    .043911    15.50   0.000     .5937818    .7671817
+ln_relative_food_price |  -.0522931   .1426894    -0.37   0.714    -.3340255    .2294393
+         ln_population |    .007639   .0110044     0.69   0.489    -.0140885    .0293666
+             urban_pct |   -.002303   .0012339    -1.87   0.064    -.0047394    .0001333
+      dependency_ratio |   .0004042   .0018396     0.22   0.826    -.0032279    .0040363
+                 _cons |     1.0201   .4612326     2.21   0.028     .1094215    1.930779
+----------------------------------------------------------------------------------------
+
+. estimates store Extra_Budget_Linear
+
+. regress ln_food_exp_pc c.log_budget_c##c.log_budget_c ///
+>     ln_relative_food_price `controls' if budget_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(6, 164)         =     243.32
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8768
+                                                Root MSE          =     .24136
+
+-----------------------------------------------------------------------------------------------
+                              |               Robust
+               ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+------------------------------+----------------------------------------------------------------
+                 log_budget_c |   .6135776   .0427676    14.35   0.000     .5291315    .6980238
+                              |
+c.log_budget_c#c.log_budget_c |  -.1288159    .022237    -5.79   0.000    -.1727236   -.0849082
+                              |
+       ln_relative_food_price |  -.3709304   .1438175    -2.58   0.011     -.654903   -.0869578
+                ln_population |   .0058769   .0103698     0.57   0.572    -.0145985    .0263524
+                    urban_pct |  -.0015468    .001126    -1.37   0.171    -.0037701    .0006765
+             dependency_ratio |   .0044083   .0018319     2.41   0.017     .0007912    .0080254
+                        _cons |   7.044991   .1959992    35.94   0.000     6.657984    7.431998
+-----------------------------------------------------------------------------------------------
+
+. estimates store Extra_Budget_Quad
+
+. esttab Extra_GDP_Common Extra_GDPQ_Common Extra_Budget_Linear Extra_Budget_Quad ///
+>     using "`out_dir'/Table_Alternative_Budget_Proxy.rtf", replace rtf ///
+>     mtitles("GDP linear" "GDP quadratic" "Consumption linear" "Consumption quadratic") ///
+>     b(3) se(3) onecell nogaps nonumbers star(* 0.10 ** 0.05 *** 0.01) ///
+>     coeflabels(`coeflabels' ln_household_budget "Log household consumption per capita" ///
+>         log_budget_c "Centred log household consumption" ///
+>         c.log_budget_c#c.log_budget_c "Centred log household consumption squared") ///
+>     stats(N r2, fmt(0 3)) title("Supplementary table 4. Alternative budget proxy on a common sample") ///
+>     addnotes("HC1 robust standard errors in parentheses. Food is part of total household consumption; this comparison 
+> is descriptive, with shared PPP construction. GDP centering is fixed at the original mean; household consumption is ce
+> ntred at its common-sample log mean.") ///
+>     varwidth(30) modelwidth(12)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_Alternative_Budge
+> t_Proxy.rtf)
+
+. 
+. * 6. RESIDUAL PLOTS AND OPTIONAL NORMALITY CHECKS FOR BOTH MAIN MODELS.
+. * The original JB formula is computed explicitly; sktest is NOT labelled JB.
+. * JB reference p-values assume iid normal errors under the null; use cautiously
+. * with regression residuals and possible heteroskedasticity. Not an OLS pass/fail gate.
+. tempname norm
+
+. postfile `norm' str16 model double N skewness kurtosis JB p_JB ///
+>     using "`out_dir'/Residual_Normality.dta", replace
+
+. foreach m in Base Quad {
+  2.     estimates restore Extra_`m'_HC1
+  3.     predict double resid_`m' if e(sample), residuals
+  4.     predict double fitted_`m' if e(sample), xb
+  5.     quietly summarize resid_`m' if e(sample), detail
+  6.     local n = r(N)
+  7.     local sk = r(skewness)
+  8.     local ku = r(kurtosis)
+  9.     local jb = (`n'/6)*((`sk')^2 + ((`ku'-3)^2)/4)
+ 10.     local pj = chi2tail(2,`jb')
+ 11.     post `norm' ("`m'") (`n') (`sk') (`ku') (`jb') (`pj')
+ 12.     display "Original-formula JB for `m': " `jb' " ; reference p-value: " `pj'
+ 13.     sktest resid_`m' if e(sample)
+ 14. 
+.     histogram resid_`m' if e(sample), normal density ///
+>         xtitle("OLS residual in log food expenditure") ///
+>         title("`m' model: residual distribution") ///
+>         name(extra_hist_`m', replace)
+ 15.     graph save extra_hist_`m' "`out_dir'/Residual_Histogram_`m'.gph", replace
+ 16.     graph export "`out_dir'/Residual_Histogram_`m'.png", width(2400) replace
+ 17. 
+.     qnorm resid_`m' if e(sample), title("`m' model: normal Q-Q plot") ///
+>         name(extra_qq_`m', replace)
+ 18.     graph save extra_qq_`m' "`out_dir'/Residual_QQ_`m'.gph", replace
+ 19.     graph export "`out_dir'/Residual_QQ_`m'.png", width(2400) replace
+ 20. 
+.     twoway (scatter resid_`m' fitted_`m' if main_sample == 1, msize(small)) ///
+>         (lowess resid_`m' fitted_`m' if main_sample == 1), ///
+>         yline(0) xtitle("Fitted log food expenditure") ytitle("Residual") ///
+>         title("`m' model: residuals against fitted values") ///
+>         legend(order(1 "Economies" 2 "LOWESS smoother")) name(extra_rvf_`m', replace)
+ 21.     graph save extra_rvf_`m' "`out_dir'/Residual_Fitted_`m'.gph", replace
+ 22.     graph export "`out_dir'/Residual_Fitted_`m'.png", width(2400) replace
+ 23. }
+(results Extra_Base_HC1 are active now)
+(24 missing values generated)
+(24 missing values generated)
+Original-formula JB for Base: 15.864903 ; reference p-value: .00035891
+
+Skewness and kurtosis tests for normality
+                                                         ----- Joint test -----
+    Variable |       Obs   Pr(skewness)   Pr(kurtosis)   Adj chi2(2)  Prob>chi2
+-------------+-----------------------------------------------------------------
+  resid_Base |       171         0.0007         0.0818         12.40     0.0020
+(bin=13, start=-1.0485189, width=.13815975)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Histogram_Base.gph saved
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Histogram_Base.png saved
+    as PNG format
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_QQ_Base.gph saved
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_QQ_Base.png saved as PNG
+    format
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Fitted_Base.gph saved
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Fitted_Base.png saved as
+    PNG format
+(results Extra_Quad_HC1 are active now)
+(24 missing values generated)
+(24 missing values generated)
+Original-formula JB for Quad: 16.267847 ; reference p-value: .00029341
+
+Skewness and kurtosis tests for normality
+                                                         ----- Joint test -----
+    Variable |       Obs   Pr(skewness)   Pr(kurtosis)   Adj chi2(2)  Prob>chi2
+-------------+-----------------------------------------------------------------
+  resid_Quad |       171         0.0018         0.0345         12.11     0.0023
+(bin=13, start=-.96801244, width=.12737259)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Histogram_Quad.gph saved
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Histogram_Quad.png saved
+    as PNG format
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_QQ_Quad.gph saved
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_QQ_Quad.png saved as PNG
+    format
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Fitted_Quad.gph saved
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Fitted_Quad.png saved as
+    PNG format
+
+. postclose `norm'
+
+. preserve
+
+. use "`out_dir'/Residual_Normality.dta", clear
+
+. replace model = "Baseline" if model == "Base"
+(1 real change made)
+
+. replace model = "Quadratic" if model == "Quad"
+(1 real change made)
+
+. label variable N "Economies"
+
+. label variable skewness "Skewness"
+
+. label variable kurtosis "Kurtosis"
+
+. label variable JB "JB statistic"
+
+. label variable p_JB "Reference p-value"
+
+. export delimited using "`out_dir'/Residual_Normality.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Residual_Normality.csv saved
+
+. fdextra_table N skewness kurtosis JB p_JB, rowlabel(model) ///
+>     using("`out_dir'/Table_Residual_Normality.rtf") ///
+>     title("Supplementary table 5. Descriptive residual normality checks") ///
+>     note("JB=N/6 times [skewness squared + (kurtosis-3) squared/4]. Chi-squared(2) reference is approximate and assume
+> s iid normal errors; heteroskedasticity complicates interpretation. Stata sktest is a different test and is recorded i
+> n the log.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Table_Residual_Normalit
+> y.rtf)
+
+. restore
+
+. 
+. * Save estimates and a separate supplementary working dataset.
+. foreach m in Extra_Base_HC1 Extra_Base_HC3 Extra_Quad_HC1 Extra_Quad_HC3 ///
+>     Extra_G1_HC1 Extra_G1_HC3 Extra_G2_HC1 Extra_G2_HC3 Extra_G3_HC1 Extra_G3_HC3 ///
+>     Extra_H3_robust Extra_H3_hc3 Extra_GDP_Common Extra_GDPQ_Common ///
+>     Extra_Budget_Linear Extra_Budget_Quad {
+  2.     estimates restore `m'
+  3.     estimates save "`out_dir'/`m'.ster", replace
+  4. }
+(results Extra_Base_HC1 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_Base_HC1.ster saved
+(results Extra_Base_HC3 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_Base_HC3.ster saved
+(results Extra_Quad_HC1 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_Quad_HC1.ster saved
+(results Extra_Quad_HC3 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_Quad_HC3.ster saved
+(results Extra_G1_HC1 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_G1_HC1.ster saved
+(results Extra_G1_HC3 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_G1_HC3.ster saved
+(results Extra_G2_HC1 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_G2_HC1.ster saved
+(results Extra_G2_HC3 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_G2_HC3.ster saved
+(results Extra_G3_HC1 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_G3_HC1.ster saved
+(results Extra_G3_HC3 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_G3_HC3.ster saved
+(results Extra_H3_robust are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_H3_robust.ster saved
+(results Extra_H3_hc3 are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_H3_hc3.ster saved
+(results Extra_GDP_Common are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_GDP_Common.ster saved
+(results Extra_GDPQ_Common are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_GDPQ_Common.ster saved
+(results Extra_Budget_Linear are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_Budget_Linear.ster saved
+(results Extra_Budget_Quad are active now)
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Extra_Budget_Quad.ster saved
+
+. save "`out_dir'/Food_Demand_2017_Supplementary.dta", replace
+file [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Food_Demand_2017_Supplementary.dta
+    saved
+
+. 
+. * Fit wide RTF tables on landscape A4 pages; Java is not needed.
+. * Format generated tables only
+. local table_files : dir "`out_dir'" files "Table_*.rtf"
+
+. local combined_file : dir "`out_dir'" files "Food_Demand_2017_All_Tables.rtf"
+
+. local reports `"`table_files' `combined_file'"'
+
+. 
+. foreach report of local reports {
+  2. 
+.     capture confirm file "`out_dir'/`report'"
+  3.     if _rc {
+  4.         display as text "Skipping unavailable table: `report'"
+  5.         continue
+  6.     }
+  7. 
+.     tempfile page_layout
+  8.     filefilter "`out_dir'/`report'" "`page_layout'", ///
+>         from("\BSdeflang1033") ///
+>         to("\BSpaperw16838\BSpaperh11906\BSlandscape\BSmargl720\BSmargr720\BSmargt720\BSmargb720\BSdeflang1033") repla
+> ce
+  9. 
+.     tempfile font_layout
+ 10.     filefilter "`page_layout'" "`font_layout'", ///
+>         from("\BSfs24") to("\BSfs20") replace
+ 11. 
+.     copy "`font_layout'" "`out_dir'/`report'", replace
+ 12. }
+
+. estimates restore Extra_Quad_HC1
+(results Extra_Quad_HC1 are active now)
+
+. display "Finished. Supplementary tables, graphs and log are in: `out_dir'"
+Finished. Supplementary tables, graphs and log are in: [original-project-directory]/Food_Demand_2017_Results/Additio
+> nal_Analysis
+
+. log close supplementary
+      name:  supplementary
+       log:  [original-project-directory]/Food_Demand_2017_Results/Additional_Analysis/Additional_Analysis_Log.txt
+  log type:  text
+ closed on:  21 Nov 2026, 01:44:14
+------------------------------------------------------------------------------------------------------------------------

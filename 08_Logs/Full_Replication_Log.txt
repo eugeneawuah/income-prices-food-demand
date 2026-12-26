@@ -1,0 +1,2126 @@
+------------------------------------------------------------------------------------------------------------------------
+      name:  master_results
+       log:  [original-project-directory]/Food_Demand_2017_Results/Full_Replication_Log.txt
+  log type:  text
+ opened on:  21 Nov 2026, 01:43:45
+
+. 
+. 
+. * One-time package dependency: estout/esttab. No Java is used.
+. capture which esttab
+
+. if _rc {
+.     ssc install estout
+. }
+
+. * Close output RTF documents in Word before running this do-file.
+. * Remove only the generated combined report so reruns do not duplicate tables.
+. capture erase "`out_dir'/Food_Demand_2017_All_Tables.rtf"
+
+. if _rc != 0 & _rc != 601 {
+.     display as error "Close Food_Demand_2017_All_Tables.rtf in Word and rerun."
+.     exit 603
+. }
+
+. 
+. * Formatting helpers only: the analyses and their exports appear below.
+. capture program drop fd_data_table
+
+. program define fd_data_table
+  1.     syntax varlist, NAME(name) TITLE(string) DIR(string) [NOTE(string)]
+  2.     quietly ds `varlist', has(type numeric)
+  3.     local nums `r(varlist)'
+  4.     quietly ds `varlist', has(type string)
+  5.     local strs `r(varlist)'
+  6.     tempvar rowlabel rowid
+  7.     generate str244 `rowlabel' = ""
+  8.     foreach v of local strs {
+  9.         replace `rowlabel' = `rowlabel' + cond(`rowlabel' == "", "", " | ") + `v'
+ 10.     }
+ 11.     generate str20 `rowid' = "row" + string(_n)
+ 12.     local labels
+ 13.     forvalues i = 1/`=_N' {
+ 14.         local label = `rowlabel'[`i']
+ 15.         if "`label'" == "" local label "Row `i'"
+ 16.         local labels `"`labels' row`i' "`label'""'
+ 17.     }
+ 18.     local headings
+ 19.     local formats
+ 20.     foreach v of local nums {
+ 21.         local heading : variable label `v'
+ 22.         if "`heading'" == "" local heading "`v'"
+ 23.         local headings `"`headings' "`heading'""'
+ 24.         local fmt "3"
+ 25.         if inlist("`v'","N","df_num","df_den","percentile","count") local fmt "0"
+ 26.         * Four decimals reduce rounding of small p-values and influence measures.
+.         if inlist("`v'","cooks_d","leverage") local fmt "4"
+ 27.         if "`v'" == "p_value" local fmt "%9.3g"
+ 28.         local formats "`formats' `fmt'"
+ 29.     }
+ 30.     tempname tab
+ 31.     mkmat `nums', matrix(`tab') rownames(`rowid')
+ 32.     local destination "`dir'/Food_Demand_2017_All_Tables.rtf"
+ 33.     local report_title "`title'"
+ 34.     if fileexists("`destination'") local report_title "\page `title'"
+ 35.     esttab matrix(`tab', fmt(`formats')) using "`dir'/Table_`name'.rtf", ///
+>         replace rtf nomtitles nonumbers noobs coeflabels(`labels') ///
+>         collabels(`headings') title("`title'") addnotes("`note'") ///
+>         varwidth(36) modelwidth(9)
+ 36.     esttab matrix(`tab', fmt(`formats')) using "`destination'", ///
+>         append rtf nomtitles nonumbers noobs coeflabels(`labels') ///
+>         collabels(`headings') title("`report_title'") addnotes("`note'") ///
+>         varwidth(36) modelwidth(9)
+ 37. end
+
+. 
+. capture program drop fd_reg_table
+
+. program define fd_reg_table
+  1.     syntax, NAME(name) TITLE(string) MODELS(string) DIR(string) [QUADRATIC]
+  2.     local stored
+  3.     local titles
+  4.     local j = 0
+  5.     foreach model of local models {
+  6.         local ++j
+  7.         quietly estimates use "`dir'/`model'.ster"
+  8.         estimates store FD_export`j'
+  9.         local stored "`stored' FD_export`j'"
+ 10.         local heading "`model'"
+ 11.         if "`model'" == "Quadratic" local heading "Quadratic income"
+ 12.         if "`model'" == "Group1" local heading "Low income"
+ 13.         if "`model'" == "Group2" local heading "Middle income"
+ 14.         if "`model'" == "Group3" local heading "High income"
+ 15.         local titles `"`titles' "`heading'""'
+ 16.     }
+ 17.     local coefficient_order "ln_gdp_pc_ppp ln_relative_food_price ln_population urban_pct dependency_ratio _cons"
+ 18.     if "`quadratic'" != "" {
+ 19.         local coefficient_order "log_income_c c.log_income_c#c.log_income_c ln_relative_food_price ln_population ur
+> ban_pct dependency_ratio _cons"
+ 20.         local model_count : word count `models'
+ 21.         if `model_count' > 1 local coefficient_order "ln_gdp_pc_ppp `coefficient_order'"
+ 22.     }
+ 23.     local notes "Dependent variable: log food expenditure per capita. Robust HC1 standard errors in parentheses."
+ 24.     if "`quadratic'" != "" {
+ 25.         local notes "`notes' Centred log income measures elasticity at the centering point; its square determines h
+> ow elasticity changes with income."
+ 26.     }
+ 27.     esttab `stored' using "`dir'/Table_`name'.rtf", ///
+>         replace rtf title("`title'") mtitles(`titles') ///
+>         b(3) se(3) onecell nogaps nobaselevels noomitted star(* 0.10 ** 0.05 *** 0.01) ///
+>         order(`coefficient_order') ///
+>         coeflabels(ln_gdp_pc_ppp "Log GDP per capita" ///
+>               log_income_c "Centred log GDP per capita" ///
+>               c.log_income_c#c.log_income_c "Centred log GDP per capita squared" ///
+>               ln_relative_food_price "Log relative food price" ///
+>               ln_population "Log population" urban_pct "Urban population (%)" ///
+>               dependency_ratio "Age dependency ratio (%)" _cons "Constant") ///
+>         stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>         nonumbers addnotes("`notes'") varwidth(36) modelwidth(13)
+ 28.     esttab `stored' using "`dir'/Food_Demand_2017_All_Tables.rtf", ///
+>         append rtf title("\page `title'") mtitles(`titles') ///
+>         b(3) se(3) onecell nogaps nobaselevels noomitted star(* 0.10 ** 0.05 *** 0.01) ///
+>         order(`coefficient_order') ///
+>         coeflabels(ln_gdp_pc_ppp "Log GDP per capita" ///
+>               log_income_c "Centred log GDP per capita" ///
+>               c.log_income_c#c.log_income_c "Centred log GDP per capita squared" ///
+>               ln_relative_food_price "Log relative food price" ///
+>               ln_population "Log population" urban_pct "Urban population (%)" ///
+>               dependency_ratio "Age dependency ratio (%)" _cons "Constant") ///
+>         stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>         nonumbers addnotes("`notes'") varwidth(36) modelwidth(13)
+ 29. end
+
+. 
+. 
+. * 1. PREPARE AND MERGE THE ORIGINAL DOWNLOADS
+. import excel "`data_dir'/P_Data_Extract_From_ICP_2021 (1).xlsx", sheet("Data") firstrow clear
+(7 vars, 785 obs)
+
+. describe
+
+Contains data
+ Observations:           785                  
+    Variables:             7                  
+------------------------------------------------------------------------------------------------------------------------
+Variable      Storage   Display    Value
+    name         type    format    label      Variable label
+------------------------------------------------------------------------------------------------------------------------
+CountryName     str30   %30s                  Country Name
+CountryCode     str3    %9s                   Country Code
+Classificati~me str39   %39s                  Classification Name
+Classificati~de str7    %9s                   Classification Code
+SeriesName      str59   %59s                  Series Name
+SeriesCode      str7    %9s                   Series Code
+YR2017          str17   %17s                  2017 [YR2017]
+------------------------------------------------------------------------------------------------------------------------
+Sorted by: 
+     Note: Dataset has changed since last saved.
+
+. list in 1/8, abbreviate(24)
+
+     +---------------------------------------------------------------------------------------------+
+  1. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     | Afghanistan |         AFG  | Expenditure per capita, PPP-based (US$)  |            PCAP.PP  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     |                    1101000:FOOD AND NON-ALCOHOLIC BEVERAGES |    1101000 |               .. |
+     +---------------------------------------------------------------------------------------------+
+
+     +---------------------------------------------------------------------------------------------+
+  2. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     | Afghanistan |         AFG  | Expenditure per capita, PPP-based (US$)  |            PCAP.PP  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     | 9100000:HOUSEHOLDS AND NPISHS FINAL CONSUMPTION EXPENDITURE |    9100000 |               .. |
+     +---------------------------------------------------------------------------------------------+
+
+     +---------------------------------------------------------------------------------------------+
+  3. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     | Afghanistan |         AFG  |         Price level index (World = 100)  |              PX.WL  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     |                    1101000:FOOD AND NON-ALCOHOLIC BEVERAGES |    1101000 |               .. |
+     +---------------------------------------------------------------------------------------------+
+
+     +---------------------------------------------------------------------------------------------+
+  4. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     | Afghanistan |         AFG  |         Price level index (World = 100)  |              PX.WL  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     | 9100000:HOUSEHOLDS AND NPISHS FINAL CONSUMPTION EXPENDITURE |    9100000 |               .. |
+     +---------------------------------------------------------------------------------------------+
+
+     +---------------------------------------------------------------------------------------------+
+  5. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     |     Albania |         ALB  | Expenditure per capita, PPP-based (US$)  |            PCAP.PP  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     |                    1101000:FOOD AND NON-ALCOHOLIC BEVERAGES |    1101000 |  2087.1851639507 |
+     +---------------------------------------------------------------------------------------------+
+
+     +---------------------------------------------------------------------------------------------+
+  6. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     |     Albania |         ALB  | Expenditure per capita, PPP-based (US$)  |            PCAP.PP  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     | 9100000:HOUSEHOLDS AND NPISHS FINAL CONSUMPTION EXPENDITURE |    9100000 | 8283.36863289585 |
+     +---------------------------------------------------------------------------------------------+
+
+     +---------------------------------------------------------------------------------------------+
+  7. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     |     Albania |         ALB  |         Price level index (World = 100)  |              PX.WL  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     |                    1101000:FOOD AND NON-ALCOHOLIC BEVERAGES |    1101000 | 84.9247658445606 |
+     +---------------------------------------------------------------------------------------------+
+
+     +---------------------------------------------------------------------------------------------+
+  8. | CountryName | CountryCode  |                      ClassificationName  | ClassificationCode  |
+     |     Albania |         ALB  |         Price level index (World = 100)  |              PX.WL  |
+     |---------------------------------------------------------------------------------------------|
+     |                                                  SeriesName | SeriesCode |           YR2017 |
+     | 9100000:HOUSEHOLDS AND NPISHS FINAL CONSUMPTION EXPENDITURE |    9100000 | 62.7013861260046 |
+     +---------------------------------------------------------------------------------------------+
+
+. list in -5/l, abbreviate(24)
+
+     +----------------------------------------------------------------------------------------------------------------+
+781. |                  CountryName | CountryCode | ClassificationName | ClassificationCode | SeriesName | SeriesCode |
+     |                              |             |                    |                    |            |            |
+     |----------------------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                                     |
+     |                                                                                                                |
+     +----------------------------------------------------------------------------------------------------------------+
+
+     +----------------------------------------------------------------------------------------------------------------+
+782. |                  CountryName | CountryCode | ClassificationName | ClassificationCode | SeriesName | SeriesCode |
+     |                              |             |                    |                    |            |            |
+     |----------------------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                                     |
+     |                                                                                                                |
+     +----------------------------------------------------------------------------------------------------------------+
+
+     +----------------------------------------------------------------------------------------------------------------+
+783. |                  CountryName | CountryCode | ClassificationName | ClassificationCode | SeriesName | SeriesCode |
+     |                              |             |                    |                    |            |            |
+     |----------------------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                                     |
+     |                                                                                                                |
+     +----------------------------------------------------------------------------------------------------------------+
+
+     +----------------------------------------------------------------------------------------------------------------+
+784. |                  CountryName | CountryCode | ClassificationName | ClassificationCode | SeriesName | SeriesCode |
+     | Data from database: ICP 2021 |             |                    |                    |            |            |
+     |----------------------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                                     |
+     |                                                                                                                |
+     +----------------------------------------------------------------------------------------------------------------+
+
+     +----------------------------------------------------------------------------------------------------------------+
+785. |                  CountryName | CountryCode | ClassificationName | ClassificationCode | SeriesName | SeriesCode |
+     |     Last Updated: 08/04/2024 |             |                    |                    |            |            |
+     |----------------------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                                     |
+     |                                                                                                                |
+     +----------------------------------------------------------------------------------------------------------------+
+
+. * 1. Remove blank and source-note rows
+. drop if strtrim(CountryCode) == ""
+(5 observations deleted)
+
+. 
+. * 2. Rename key variables
+. rename CountryName country_name
+
+. rename CountryCode country_code
+
+. 
+. * 3. Convert 2017 values from text to numbers
+. replace YR2017 = "" if strtrim(YR2017) == ".."
+(70 real changes made)
+
+. destring YR2017, replace
+YR2017: all characters numeric; replaced as double
+(70 missing values generated)
+
+. rename YR2017 value
+
+. 
+. * 4. Identify each of the four ICP measures
+. generate str24 measure = ""
+(780 missing values generated)
+
+. 
+. replace measure = "food_exp_pc" if ///
+>     ClassificationCode == "PCAP.PP" & SeriesCode == "1101000"
+(195 real changes made)
+
+. 
+. replace measure = "household_exp_pc" if ///
+>     ClassificationCode == "PCAP.PP" & SeriesCode == "9100000"
+(195 real changes made)
+
+. 
+. replace measure = "food_pli" if ///
+>     ClassificationCode == "PX.WL" & SeriesCode == "1101000"
+(195 real changes made)
+
+. 
+. replace measure = "household_pli" if ///
+>     ClassificationCode == "PX.WL" & SeriesCode == "9100000"
+(195 real changes made)
+
+. 
+. * Check that every row has a recognised measure
+. assert measure != ""
+
+. 
+. * Check that each country-measure combination is unique
+. isid country_code measure
+
+. 
+. * 5. Keep the variables needed for reshaping
+. keep country_code country_name measure value
+
+. 
+. * 6. Create a separate column for each measure
+. generate double food_exp_pc = value if measure == "food_exp_pc"
+(603 missing values generated)
+
+. generate double household_exp_pc = value if measure == "household_exp_pc"
+(602 missing values generated)
+
+. generate double food_pli = value if measure == "food_pli"
+(603 missing values generated)
+
+. generate double household_pli = value if measure == "household_pli"
+(602 missing values generated)
+
+. 
+. * 7. Bring the four columns onto one row per country
+. collapse (max) food_exp_pc household_exp_pc food_pli household_pli, ///
+>     by(country_code country_name)
+
+. 
+. generate int year = 2017
+
+. 
+. order country_code country_name year food_exp_pc ///
+>     household_exp_pc food_pli household_pli
+
+. 
+. * 8. Check the result
+. isid country_code
+
+. count
+  195
+
+. 
+. misstable summarize food_exp_pc household_exp_pc food_pli household_pli
+                                                               Obs<.
+                                                +------------------------------
+               |                                | Unique
+      Variable |     Obs=.     Obs>.     Obs<.  | values        Min         Max
+  -------------+--------------------------------+------------------------------
+   food_exp_pc |        18                 177  |    177   158.1242    3833.495
+  household_~c |        17                 178  |    178   543.4177    40661.52
+      food_pli |        18                 177  |    177   52.19976    202.5777
+  household_~i |        17                 178  |    178   27.62588    231.7446
+  -----------------------------------------------------------------------------
+
+. 
+. list if country_code == "ALB", noobs
+
+  +----------------------------------------------------------------------------+
+  | count~de   count~me   year   food_ex~c   househo~c    food_pli   househo~i |
+  |----------------------------------------------------------------------------|
+  |      ALB    Albania   2017   2087.1852   8283.3686   84.924766   62.701386 |
+  +----------------------------------------------------------------------------+
+
+. save "`out_dir'/ICP_2017_Clean.dta", replace
+file [original-project-directory]/Food_Demand_2017_Results/ICP_2017_Clean.dta saved
+
+. 
+. * BEGIN WDI PREPARATION
+. import excel "`data_dir'/P_Data_Extract_From_World_Development_Indicators (2).xlsx", sheet("Data") firstrow clear
+(5 vars, 865 obs)
+
+. describe
+
+Contains data
+ Observations:           865                  
+    Variables:             5                  
+------------------------------------------------------------------------------------------------------------------------
+Variable      Storage   Display    Value
+    name         type    format    label      Variable label
+------------------------------------------------------------------------------------------------------------------------
+CountryName     str48   %48s                  Country Name
+CountryCode     str3    %9s                   Country Code
+SeriesName      str51   %51s                  Series Name
+SeriesCode      str17   %17s                  Series Code
+YR2017          str17   %17s                  2017 [YR2017]
+------------------------------------------------------------------------------------------------------------------------
+Sorted by: 
+     Note: Dataset has changed since last saved.
+
+. list in 1/8, abbreviate(24)
+
+     +-----------------------------------------------------------------------------------------------------+
+  1. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     | Afghanistan |         AFG | GDP per capita, PPP (constant 2021 international $) | NY.GDP.PCAP.PP.KD |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                          2952.998915989087                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+     +-----------------------------------------------------------------------------------------------------+
+  2. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     | Afghanistan |         AFG |                                   Population, total |       SP.POP.TOTL |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                                   35688935                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+     +-----------------------------------------------------------------------------------------------------+
+  3. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     | Afghanistan |         AFG |            Urban population (% of total population) | SP.URB.TOTL.IN.ZS |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                           24.8352821238871                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+     +-----------------------------------------------------------------------------------------------------+
+  4. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     | Afghanistan |         AFG |  Age dependency ratio (% of working-age population) |       SP.POP.DPND |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                           91.2936186853936                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+     +-----------------------------------------------------------------------------------------------------+
+  5. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     |     Albania |         ALB | GDP per capita, PPP (constant 2021 international $) | NY.GDP.PCAP.PP.KD |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                          15359.39745770248                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+     +-----------------------------------------------------------------------------------------------------+
+  6. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     |     Albania |         ALB |                                   Population, total |       SP.POP.TOTL |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                                    2648285                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+     +-----------------------------------------------------------------------------------------------------+
+  7. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     |     Albania |         ALB |            Urban population (% of total population) | SP.URB.TOTL.IN.ZS |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                            55.980276426546                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+     +-----------------------------------------------------------------------------------------------------+
+  8. | CountryName | CountryCode |                                          SeriesName |        SeriesCode |
+     |     Albania |         ALB |  Age dependency ratio (% of working-age population) |       SP.POP.DPND |
+     |-----------------------------------------------------------------------------------------------------|
+     |                                                     YR2017                                          |
+     |                                          46.17477818101533                                          |
+     +-----------------------------------------------------------------------------------------------------+
+
+. list in -5/l, abbreviate(24)
+
+     +---------------------------------------------------------------------------------------------------+
+     |                                      CountryName   CountryCode   SeriesName   SeriesCode   YR2017 |
+     |---------------------------------------------------------------------------------------------------|
+861. |                                                                                                   |
+862. |                                                                                                   |
+863. |                                                                                                   |
+864. | Data from database: World Development Indicators                                                  |
+865. |                         Last Updated: 10/08/2026                                                  |
+     +---------------------------------------------------------------------------------------------------+
+
+. * 1. Remove blank and source-note rows
+. drop if strtrim(CountryCode) == ""
+(5 observations deleted)
+
+. 
+. * 2. Rename country identifiers
+. rename CountryName country_name
+
+. rename CountryCode country_code
+
+. 
+. * 3. Convert 2017 values to numbers
+. replace YR2017 = "" if strtrim(YR2017) == ".."
+(17 real changes made)
+
+. destring YR2017, replace
+YR2017: all characters numeric; replaced as double
+(17 missing values generated)
+
+. rename YR2017 value
+
+. 
+. * 4. Identify the four WDI variables
+. generate str24 measure = ""
+(860 missing values generated)
+
+. 
+. replace measure = "gdp_pc_ppp" if SeriesCode == "NY.GDP.PCAP.PP.KD"
+(215 real changes made)
+
+. replace measure = "population" if SeriesCode == "SP.POP.TOTL"
+(215 real changes made)
+
+. replace measure = "urban_pct" if SeriesCode == "SP.URB.TOTL.IN.ZS"
+(215 real changes made)
+
+. replace measure = "dependency_ratio" if SeriesCode == "SP.POP.DPND"
+(215 real changes made)
+
+. 
+. assert measure != ""
+
+. isid country_code measure
+
+. 
+. * 5. Create separate columns
+. generate double gdp_pc_ppp = value if measure == "gdp_pc_ppp"
+(662 missing values generated)
+
+. generate double population = value if measure == "population"
+(645 missing values generated)
+
+. generate double urban_pct = value if measure == "urban_pct"
+(645 missing values generated)
+
+. generate double dependency_ratio = value if measure == "dependency_ratio"
+(645 missing values generated)
+
+. 
+. * 6. Bring the variables onto one row per country
+. collapse (max) gdp_pc_ppp population urban_pct dependency_ratio, ///
+>     by(country_code country_name)
+
+. 
+. generate int year = 2017
+
+. 
+. order country_code country_name year gdp_pc_ppp ///
+>     population urban_pct dependency_ratio
+
+. 
+. * 7. Check the prepared data
+. isid country_code
+
+. count
+  215
+
+. misstable summarize gdp_pc_ppp population urban_pct dependency_ratio
+                                                               Obs<.
+                                                +------------------------------
+               |                                | Unique
+      Variable |     Obs=.     Obs>.     Obs<.  | values        Min         Max
+  -------------+--------------------------------+------------------------------
+    gdp_pc_ppp |        17                 198  |    198    1020.85    133322.6
+  -----------------------------------------------------------------------------
+
+. list if country_code == "ALB", noobs
+
+  +---------------------------------------------------------------------------+
+  | count~de   count~me   year   gdp_pc_~p   popula~n   urban_pct   depende~o |
+  |---------------------------------------------------------------------------|
+  |      ALB    Albania   2017   15359.397    2648285   55.980276   46.174778 |
+  +---------------------------------------------------------------------------+
+
+. 
+. * 8. Save the prepared WDI file
+. save "`out_dir'/WDI_2017_Clean.dta", replace
+file [original-project-directory]/Food_Demand_2017_Results/WDI_2017_Clean.dta saved
+
+. * BEGIN INCOME CLASSIFICATION PREPARATION
+. import excel "`data_dir'/OGHIST_2026_10_08.xlsx", sheet("Country Analytical History") allstring clear
+(254 vars, 235 obs)
+
+. 
+. * Retain country identifiers and the FY18 classification
+. keep A B AF
+
+. rename A country_code
+
+. rename B classification_country_name
+
+. rename AF income_class_fy18
+
+. assert strtrim(income_class_fy18[5]) == "FY18"
+
+. 
+. * Remove extra spaces
+. replace country_code = strtrim(country_code)
+(0 real changes made)
+
+. replace income_class_fy18 = strtrim(income_class_fy18)
+(0 real changes made)
+
+. 
+. * Retain classified economies with three-letter codes
+. keep if strlen(country_code) == 3 & ///
+>     inlist(income_class_fy18, "L", "LM", "UM", "H")
+(17 observations deleted)
+
+. 
+. * Create our three analysis groups
+. generate byte income_group = .
+(218 missing values generated)
+
+. replace income_group = 1 if income_class_fy18 == "L"
+(31 real changes made)
+
+. replace income_group = 2 if inlist(income_class_fy18, "LM", "UM")
+(109 real changes made)
+
+. replace income_group = 3 if income_class_fy18 == "H"
+(78 real changes made)
+
+. 
+. label define income_group_labels 1 "Low income" ///
+>     2 "Middle income" 3 "High income", replace
+
+. label values income_group income_group_labels
+
+. 
+. * Check and save
+. isid country_code
+
+. tabulate income_group
+
+ income_group |      Freq.     Percent        Cum.
+--------------+-----------------------------------
+   Low income |         31       14.22       14.22
+Middle income |        109       50.00       64.22
+  High income |         78       35.78      100.00
+--------------+-----------------------------------
+        Total |        218      100.00
+
+. list if inlist(country_code, "GHA", "TUR", "USA"), noobs
+
+  +-----------------------------------------------------+
+  | countr~e   classificat~e   incom~18    income_group |
+  |-----------------------------------------------------|
+  |      GHA           Ghana         LM   Middle income |
+  |      TUR         Türkiye         UM   Middle income |
+  |      USA   United States          H     High income |
+  +-----------------------------------------------------+
+
+. 
+. save "`out_dir'/Income_Groups_FY2018.dta", replace
+file [original-project-directory]/Food_Demand_2017_Results/Income_Groups_FY2018.dta saved
+
+. * BEGIN MERGING THE THREE DATASETS
+. 
+. * 1. Open the prepared ICP dataset
+. use "`out_dir'/ICP_2017_Clean.dta", clear
+
+. 
+. * 2. Attach WDI variables using country code
+. merge 1:1 country_code using ///
+>     "`out_dir'/WDI_2017_Clean.dta", ///
+>     keepusing(gdp_pc_ppp population urban_pct dependency_ratio) ///
+>     keep(master match) generate(merge_wdi)
+
+    Result                      Number of obs
+    -----------------------------------------
+    Not matched                             6
+        from master                         6  (merge_wdi==1)
+        from using                          0  (merge_wdi==2)
+
+    Matched                               189  (merge_wdi==3)
+    -----------------------------------------
+
+. 
+. tabulate merge_wdi
+
+   Matching result from |
+                  merge |      Freq.     Percent        Cum.
+------------------------+-----------------------------------
+        Master only (1) |          6        3.08        3.08
+            Matched (3) |        189       96.92      100.00
+------------------------+-----------------------------------
+                  Total |        195      100.00
+
+. 
+. * 3. Attach historical income groups
+. merge 1:1 country_code using ///
+>     "`out_dir'/Income_Groups_FY2018.dta", ///
+>     keepusing(income_class_fy18 income_group) ///
+>     keep(master match) generate(merge_income)
+(variable country_code was str3, now str4 to accommodate using data's values)
+
+    Result                      Number of obs
+    -----------------------------------------
+    Not matched                             4
+        from master                         4  (merge_income==1)
+        from using                          0  (merge_income==2)
+
+    Matched                               191  (merge_income==3)
+    -----------------------------------------
+
+. 
+. tabulate merge_income
+
+   Matching result from |
+                  merge |      Freq.     Percent        Cum.
+------------------------+-----------------------------------
+        Master only (1) |          4        2.05        2.05
+            Matched (3) |        191       97.95      100.00
+------------------------+-----------------------------------
+                  Total |        195      100.00
+
+. 
+. * 4. Construct relative food prices
+. generate double relative_food_price = food_pli / household_pli ///
+>     if !missing(food_pli, household_pli) & household_pli > 0
+(18 missing values generated)
+
+. 
+. * 5. Identify complete observations for the agreed model
+. generate byte main_sample = ///
+>     !missing(food_exp_pc, gdp_pc_ppp, relative_food_price, ///
+>     population, urban_pct, dependency_ratio) ///
+>     & food_exp_pc > 0 & gdp_pc_ppp > 0 ///
+>     & relative_food_price > 0 & population > 0
+
+. 
+. * 6. Identify observations also usable for group comparisons
+. generate byte group_sample = main_sample == 1 & !missing(income_group)
+
+. 
+. * 7. Check the merged dataset
+. isid country_code
+
+. count
+  195
+
+. count if main_sample == 1
+  171
+
+. if r(N) != 171 display as error "NOTE: estimation sample differs from the verified 171; inspect raw-data versions."
+
+. tabulate income_group if group_sample == 1
+
+ income_group |      Freq.     Percent        Cum.
+--------------+-----------------------------------
+   Low income |         26       15.20       15.20
+Middle income |         87       50.88       66.08
+  High income |         58       33.92      100.00
+--------------+-----------------------------------
+        Total |        171      100.00
+
+. 
+. list country_code country_name food_exp_pc gdp_pc_ppp ///
+>     relative_food_price income_group if country_code == "ALB", noobs
+
+  +------------------------------------------------------------------------+
+  | count~de   count~me   food_ex~c   gdp_pc_~p   relati~e    income_group |
+  |------------------------------------------------------------------------|
+  |      ALB    Albania   2087.1852   15359.397   1.354432   Middle income |
+  +------------------------------------------------------------------------+
+
+. 
+. * 8. Save the merged dataset, retaining missing observations
+. save "`out_dir'/Food_Demand_2017_Merged.dta", replace
+file [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_Merged.dta saved
+
+. * BEGIN REGRESSION PREPARATION AND ANALYSIS
+. use "`out_dir'/Food_Demand_2017_Merged.dta", clear
+
+. 
+. * 1. Construct natural logarithms
+. generate double ln_food_exp_pc = ln(food_exp_pc) ///
+>     if food_exp_pc > 0 & !missing(food_exp_pc)
+(18 missing values generated)
+
+. 
+. generate double ln_gdp_pc_ppp = ln(gdp_pc_ppp) ///
+>     if gdp_pc_ppp > 0 & !missing(gdp_pc_ppp)
+(9 missing values generated)
+
+. 
+. generate double ln_relative_food_price = ln(relative_food_price) ///
+>     if relative_food_price > 0 & !missing(relative_food_price)
+(18 missing values generated)
+
+. 
+. generate double ln_population = ln(population) ///
+>     if population > 0 & !missing(population)
+(6 missing values generated)
+
+. 
+. * 2. Save the final dataset with regression variables
+. save "`out_dir'/Food_Demand_2017_Final.dta", replace
+file [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_Final.dta saved
+
+. 
+. 
+. 
+. * 2. DESCRIPTIVE TABLES: unweighted statistics across economies
+. tempname desc
+
+. postfile `desc' str16 sample str32 variable double N mean sd min median max ///
+>     using "`out_dir'/Descriptive_Statistics.dta", replace
+
+. foreach g in 0 1 2 3 {
+  2.     local subset "main_sample == 1"
+  3.     local sample_name "All"
+  4.     if `g' > 0 {
+  5.         local subset "group_sample == 1 & income_group == `g'"
+  6.         local sample_name "Group`g'"
+  7.     }
+  8.     foreach v in food_exp_pc gdp_pc_ppp relative_food_price population urban_pct dependency_ratio {
+  9.         quietly summarize `v' if `subset', detail
+ 10.         post `desc' ("`sample_name'") ("`v'") (r(N)) (r(mean)) (r(sd)) (r(min)) (r(p50)) (r(max))
+ 11.     }
+ 12. }
+
+. postclose `desc'
+
+. preserve
+
+. use "`out_dir'/Descriptive_Statistics.dta", clear
+
+. export delimited using "`out_dir'/Descriptive_Statistics.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Descriptive_Statistics.csv saved
+
+. list, noobs sepby(sample)
+
+  +-------------------------------------------------------------------------------------------+
+  | sample              variable     N       mean         sd        min     median        max |
+  |-------------------------------------------------------------------------------------------|
+  |    All           food_exp_pc   171   1430.194   776.1724   158.1242    1350.77   3833.495 |
+  |    All            gdp_pc_ppp   171   25910.86   25019.29    1020.85   16314.23   132169.8 |
+  |    All   relative_food_price   171   1.335536   .2506593    .742816   1.353749    1.91187 |
+  |    All            population   171   4.20e+07   1.53e+08      38996    8713300   1.40e+09 |
+  |    All             urban_pct   171   60.80058   22.26344   15.96343   62.90352        100 |
+  |    All      dependency_ratio   171   57.80043   17.57753   17.45307   53.13968   105.2923 |
+  |-------------------------------------------------------------------------------------------|
+  | Group1           food_exp_pc    26   442.9236   228.6021   158.1242    401.351    995.646 |
+  | Group1            gdp_pc_ppp    26   2553.798   1001.883    1020.85   2514.724   5234.407 |
+  | Group1   relative_food_price    26   1.566333   .1552501   1.241655   1.555295    1.91187 |
+  | Group1            population    26   2.27e+07   2.56e+07     756669   1.51e+07   1.10e+08 |
+  | Group1             urban_pct    26   35.40724   13.47035   15.96343   33.66447   65.57689 |
+  | Group1      dependency_ratio    26   86.69874   11.60432   60.85914   86.17135   105.2923 |
+  |-------------------------------------------------------------------------------------------|
+  | Group2           food_exp_pc    87   1263.901   537.4219   311.3853   1141.438   2749.071 |
+  | Group2            gdp_pc_ppp    87   14426.93   7527.956   2924.681   14243.88   32852.64 |
+  | Group2   relative_food_price    87   1.432098   .1664623   .9859352    1.42251   1.889524 |
+  | Group2            population    87   6.23e+07   2.10e+08      68496    9085946   1.40e+09 |
+  | Group2             urban_pct    87   56.60356   17.67478   19.15077   57.45864    91.6776 |
+  | Group2      dependency_ratio    87   56.39902   12.97246   35.74168   53.15397   92.07156 |
+  |-------------------------------------------------------------------------------------------|
+  | Group3           food_exp_pc    58   2122.204    603.313   697.2341   2116.501   3833.495 |
+  | Group3            gdp_pc_ppp    58   53607.16    23458.2   19966.32      48193   132169.8 |
+  | Group3   relative_food_price    58   1.087232   .1836947    .742816   1.068329   1.617344 |
+  | Group3            population    58   2.01e+07   4.77e+07      38996    5358100   3.27e+08 |
+  | Group3             urban_pct    58   78.47933   16.98026   24.85003   81.43646        100 |
+  | Group3      dependency_ratio    58   46.94813   10.23518   17.45307    49.2642   68.30952 |
+  +-------------------------------------------------------------------------------------------+
+
+. restore
+
+. preserve
+
+. * Tables 1-2. Descriptive statistics (already computed by the master file).
+. use "`out_dir'/Descriptive_Statistics.dta", clear
+
+. foreach statistic in mean sd min median max {
+  2.     replace `statistic' = `statistic'/1000000 if variable == "population"
+  3. }
+(4 real changes made)
+(4 real changes made)
+(4 real changes made)
+(4 real changes made)
+(4 real changes made)
+
+. generate str90 variable_name = variable
+
+. replace variable_name = "Food expenditure per capita (PPP-based US$)" if variable == "food_exp_pc"
+(4 real changes made)
+
+. replace variable_name = "GDP per capita (constant 2021 international dollars)" if variable == "gdp_pc_ppp"
+(4 real changes made)
+
+. replace variable_name = "Relative food price" if variable == "relative_food_price"
+(4 real changes made)
+
+. replace variable_name = "Population (millions)" if variable == "population"
+(4 real changes made)
+
+. replace variable_name = "Urban population (%)" if variable == "urban_pct"
+(4 real changes made)
+
+. replace variable_name = "Age dependency ratio (%)" if variable == "dependency_ratio"
+(4 real changes made)
+
+. label variable variable_name "Variable"
+
+. label variable N "N"
+
+. label variable mean "Mean"
+
+. label variable sd "Std. deviation"
+
+. label variable min "Minimum"
+
+. label variable median "Median"
+
+. label variable max "Maximum"
+
+. tempfile desc_labels
+
+. save `desc_labels', replace
+(file [original-temp-directory]\ST_60cc_000003.tmp not found)
+file [original-temp-directory]\ST_60cc_000003.tmp saved as .dta format
+
+. keep if sample == "All"
+(18 observations deleted)
+
+. fd_data_table variable_name N mean sd min median max, dir("`out_dir'") name(desc_all) ///
+>     title("Table 1. Descriptive statistics: full estimation sample") ///
+>     note("Unweighted statistics across economies. Monetary measures retain their respective source units and price bas
+> es; relative food price is food PLI divided by household-consumption PLI.")
+(6 missing values generated)
+(6 real changes made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_desc_all.rtf)
+(file [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf not found)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. use `desc_labels', clear
+
+. keep if sample != "All"
+(6 observations deleted)
+
+. generate str16 income_group = sample
+
+. replace income_group = "Low income" if sample == "Group1"
+(6 real changes made)
+
+. replace income_group = "Middle income" if sample == "Group2"
+(6 real changes made)
+
+. replace income_group = "High income" if sample == "Group3"
+(6 real changes made)
+
+. label variable income_group "Income group"
+
+. fd_data_table income_group variable_name N mean sd, dir("`out_dir'") name(desc_groups) ///
+>     title("Table 2. Descriptive statistics by income group")
+(18 missing values generated)
+(18 real changes made)
+(18 real changes made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_desc_groups.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. restore
+
+. 
+. twoway (scatter ln_food_exp_pc ln_gdp_pc_ppp if main_sample == 1) ///
+>     (lfit ln_food_exp_pc ln_gdp_pc_ppp if main_sample == 1), ///
+>     xtitle("Log GDP per capita, PPP") ytitle("Log food expenditure per capita, PPP") ///
+>     legend(order(1 "Economies" 2 "Fitted line")) ///
+>     note("2017; unweighted, unadjusted association across economies") name(food_income, replace)
+
+. graph save food_income "`out_dir'/Food_Income_2017.gph", replace
+file [original-project-directory]/Food_Demand_2017_Results/Food_Income_2017.gph saved
+
+. graph export "`out_dir'/Food_Income_2017.png", name(food_income) width(2400) replace
+file [original-project-directory]/Food_Demand_2017_Results/Food_Income_2017.png saved as PNG format
+
+. 
+. * 3. MAIN MODELS: same complete-case sample, robust HC1 standard errors
+. regress ln_food_exp_pc ln_gdp_pc_ppp ln_relative_food_price ///
+>     ln_population urban_pct dependency_ratio if main_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(5, 165)         =     106.72
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.7724
+                                                Root MSE          =     .32715
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .4622336   .0596367     7.75   0.000     .3444841     .579983
+ln_relative_food_price |  -.3375969   .2054774    -1.64   0.102    -.7433008    .0681071
+         ln_population |   .0109754    .012904     0.85   0.396    -.0145027    .0364536
+             urban_pct |  -.0013465   .0016045    -0.84   0.403    -.0045146    .0018216
+      dependency_ratio |  -.0036127    .002502    -1.44   0.151    -.0085528    .0013273
+                 _cons |   2.829772   .6771536     4.18   0.000     1.492769    4.166775
+----------------------------------------------------------------------------------------
+
+. estimates store Baseline
+
+. estimates save "`out_dir'/Baseline.ster", replace
+file [original-project-directory]/Food_Demand_2017_Results/Baseline.ster saved
+
+. scalar full_base_income = _b[ln_gdp_pc_ppp]
+
+. scalar full_base_price = _b[ln_relative_food_price]
+
+. 
+. * Export the baseline immediately after estimating and saving it.
+. fd_reg_table, name(Baseline) title("Table 3a. Baseline food-demand regression") ///
+>     models("Baseline") dir("`out_dir'")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Baseline.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. 
+. 
+. quietly summarize ln_gdp_pc_ppp if main_sample == 1, meanonly
+
+. scalar income_center = r(mean)
+
+. generate double log_income_c = ln_gdp_pc_ppp - scalar(income_center)
+(9 missing values generated)
+
+. display "Log-income centering constant: " scalar(income_center)
+Log-income centering constant: 9.6421511
+
+. 
+. regress ln_food_exp_pc c.log_income_c##c.log_income_c ///
+>     ln_relative_food_price ln_population urban_pct dependency_ratio ///
+>     if main_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(6, 164)         =     173.91
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8201
+                                                Root MSE          =     .29175
+
+-----------------------------------------------------------------------------------------------
+                              |               Robust
+               ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+------------------------------+----------------------------------------------------------------
+                 log_income_c |   .4132916   .0542338     7.62   0.000      .306205    .5203781
+                              |
+c.log_income_c#c.log_income_c |  -.1220644    .020068    -6.08   0.000    -.1616893   -.0824395
+                              |
+       ln_relative_food_price |  -.6794261   .1978802    -3.43   0.001    -1.070147   -.2887048
+                ln_population |   .0056267   .0128174     0.44   0.661    -.0196817    .0309351
+                    urban_pct |  -.0007762   .0014951    -0.52   0.604    -.0037284    .0021759
+             dependency_ratio |    .001284   .0024258     0.53   0.597    -.0035058    .0060737
+                        _cons |   7.300233   .2473282    29.52   0.000     6.811875    7.788592
+-----------------------------------------------------------------------------------------------
+
+. estimates store Quadratic
+
+. estimates save "`out_dir'/Quadratic.ster", replace
+file [original-project-directory]/Food_Demand_2017_Results/Quadratic.ster saved
+
+. scalar full_quad_curve = _b[c.log_income_c#c.log_income_c]
+
+. scalar full_quad_price = _b[ln_relative_food_price]
+
+. 
+. * Export the quadratic model and the comparison table here.
+. fd_reg_table, name(Quadratic) title("Table 3b. Quadratic income model") ///
+>     models("Quadratic") dir("`out_dir'") quadratic
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Quadratic.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. fd_reg_table, name(Baseline_Quadratic) title("Table 3c. Baseline and quadratic income models") ///
+>     models("Baseline Quadratic") dir("`out_dir'") quadratic
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Baseline_Quadratic.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. estimates restore Quadratic
+(results Quadratic are active now)
+
+. 
+. 
+. tempname tests
+
+. postfile `tests' str48 test double statistic df_num df_den p_value ///
+>     using "`out_dir'/Model_Tests.dta", replace
+
+. test c.log_income_c#c.log_income_c
+
+ ( 1)  c.log_income_c#c.log_income_c = 0
+
+       F(  1,   164) =   37.00
+            Prob > F =    0.0000
+
+. post `tests' ("Quadratic income term equals zero") (r(F)) (r(df)) (r(df_r)) (r(p))
+
+. 
+. * Elasticities are d(log food expenditure)/d(log income).
+. * Report percentiles, not income-group mean effects.
+. quietly summarize log_income_c if e(sample), detail
+
+. local income25 = r(p25)
+
+. local income50 = r(p50)
+
+. local income75 = r(p75)
+
+. margins, dydx(log_income_c) at(log_income_c=(`income25' `income50' `income75')) ///
+>     saving("`out_dir'/Income_Elasticities.dta", replace)
+
+Average marginal effects                                   Number of obs = 171
+Model VCE: Robust
+
+Expression: Linear prediction, predict()
+dy/dx wrt:  log_income_c
+1._at: log_income_c = -.9261714
+2._at: log_income_c =  .0576419
+3._at: log_income_c =  .9016923
+
+------------------------------------------------------------------------------
+             |            Delta-method
+             |      dy/dx   std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+log_income_c |
+         _at |
+          1  |   .6393966    .057398    11.14   0.000     .5260622    .7527311
+          2  |   .3992195   .0548696     7.28   0.000     .2908775    .5075615
+          3  |   .1931626   .0724737     2.67   0.008     .0500607    .3362644
+------------------------------------------------------------------------------
+
+. matrix elasticities = r(table)
+
+. marginsplot, xtitle("Income percentile") ///
+>     xlabel(`income25' "25th" `income50' "50th" `income75' "75th") ///
+>     ytitle("Estimated income elasticity") yline(0) ///
+>     title("Income elasticity at selected income levels") ///
+>     note("Quadratic model; pointwise 95% confidence intervals") name(income_elasticity, replace)
+
+Variables that uniquely identify margins: log_income_c
+
+. graph save income_elasticity "`out_dir'/Income_Elasticities.gph", replace
+file [original-project-directory]/Food_Demand_2017_Results/Income_Elasticities.gph saved
+
+. graph export "`out_dir'/Income_Elasticities.png", name(income_elasticity) width(2400) replace
+file [original-project-directory]/Food_Demand_2017_Results/Income_Elasticities.png saved as PNG format
+
+. tempname elas
+
+. postfile `elas' double percentile centered_log_income gdp_pc_ppp elasticity se p_value ci_low ci_high ///
+>     using "`out_dir'/Income_Elasticities_Table.dta", replace
+
+. local j = 0
+
+. foreach q in 25 50 75 {
+  2.     local ++j
+  3.     local point = `income`q''
+  4.     post `elas' (`q') (`point') (exp(`point'+scalar(income_center))) ///
+>         (elasticities[1,`j']) (elasticities[2,`j']) (elasticities[4,`j']) ///
+>         (elasticities[5,`j']) (elasticities[6,`j'])
+  5. }
+
+. postclose `elas'
+
+. preserve
+
+. * Table 6. Elasticities from the quadratic model.
+. use "`out_dir'/Income_Elasticities_Table.dta", clear
+
+. label variable percentile "Income percentile"
+
+. label variable gdp_pc_ppp "GDP per capita, PPP"
+
+. label variable elasticity "Income elasticity"
+
+. label variable se "Robust SE"
+
+. label variable p_value "p-value"
+
+. label variable ci_low "95% CI: lower"
+
+. label variable ci_high "95% CI: upper"
+
+. fd_data_table percentile gdp_pc_ppp elasticity se p_value ci_low ci_high, dir("`out_dir'") name(elasticities) ///
+>     title("Table 6. Income elasticities at selected income percentiles") ///
+>     note("Quadratic log-income model. Pointwise delta-method confidence intervals; percentiles refer to the pooled est
+> imation sample, not income-group means.")
+(3 missing values generated)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_elasticities.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. restore
+
+. 
+. 
+. foreach g in 1 2 3 {
+  2.     regress ln_food_exp_pc ln_gdp_pc_ppp ln_relative_food_price ///
+>         ln_population urban_pct dependency_ratio ///
+>         if group_sample == 1 & income_group == `g', vce(robust)
+  3.     estimates store Group`g'
+  4.     estimates save "`out_dir'/Group`g'.ster", replace
+  5.     fd_reg_table, name(Group`g') title("Food demand: income group `g' (1=low, 2=middle, 3=high)") ///
+>         models("Group`g'") dir("`out_dir'")
+  6. }
+
+Linear regression                               Number of obs     =         26
+                                                F(5, 20)          =      14.84
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.7214
+                                                Root MSE          =     .29608
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .7177007   .2200924     3.26   0.004     .2585959    1.176805
+ln_relative_food_price |  -1.513761   .5835009    -2.59   0.017    -2.730922   -.2965994
+         ln_population |  -.0693762   .0470667    -1.47   0.156    -.1675557    .0288033
+             urban_pct |   .0039596    .004794     0.83   0.419    -.0060405    .0139597
+      dependency_ratio |  -.0073621   .0082103    -0.90   0.381    -.0244885    .0097642
+                 _cons |   2.706357   2.395341     1.13   0.272    -2.290237    7.702952
+----------------------------------------------------------------------------------------
+file [original-project-directory]/Food_Demand_2017_Results/Group1.ster saved
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Group1.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+Linear regression                               Number of obs     =         87
+                                                F(5, 81)          =      37.87
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.5795
+                                                Root MSE          =     .29499
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .5559847   .0563786     9.86   0.000     .4438091    .6681603
+ln_relative_food_price |  -.3090932   .3417287    -0.90   0.368    -.9890261    .3708398
+         ln_population |  -.0081254    .016636    -0.49   0.627    -.0412258    .0249749
+             urban_pct |  -.0023764   .0020229    -1.17   0.244    -.0064012    .0016485
+      dependency_ratio |  -.0016861   .0031682    -0.53   0.596    -.0079898    .0046176
+                 _cons |   2.277868   .6796613     3.35   0.001      .925555    3.630181
+----------------------------------------------------------------------------------------
+file [original-project-directory]/Food_Demand_2017_Results/Group2.ster saved
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Group2.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+Linear regression                               Number of obs     =         58
+                                                F(5, 52)          =       6.69
+                                                Prob > F          =     0.0001
+                                                R-squared         =     0.4518
+                                                Root MSE          =      .2524
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .1337426   .1457974     0.92   0.363    -.1588213    .4263065
+ln_relative_food_price |  -.6793668   .3459946    -1.96   0.055    -1.373656    .0149223
+         ln_population |   .0188772   .0197265     0.96   0.343     -.020707    .0584614
+             urban_pct |   .0017157   .0026645     0.64   0.522     -.003631    .0070623
+      dependency_ratio |   .0095225   .0037953     2.51   0.015     .0019067    .0171382
+                 _cons |   5.350217   1.551563     3.45   0.001     2.236778    8.463656
+----------------------------------------------------------------------------------------
+file [original-project-directory]/Food_Demand_2017_Results/Group3.ster saved
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Group3.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. fd_reg_table, name(Income_Groups) title("Table 4. Food demand by income group") ///
+>     models("Group1 Group2 Group3") dir("`out_dir'")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Income_Groups.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. 
+. 
+. label variable urban_pct "Urban population (%)"
+
+. label variable dependency_ratio "Age dependency ratio (%)"
+
+. label variable ln_gdp_pc_ppp "Log GDP per capita"
+
+. label variable ln_relative_food_price "Log relative food price"
+
+. label variable ln_population "Log population"
+
+. * 4. H3: fully interacted model reproduces separate-group point estimates.
+. * Pooled HC1 degrees-of-freedom adjustment differs from separate regressions.
+. regress ln_food_exp_pc ib1.income_group##c.(ln_gdp_pc_ppp ///
+>     ln_relative_food_price ln_population urban_pct dependency_ratio) ///
+>     if group_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(17, 153)        =      93.85
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8438
+                                                Root MSE          =     .28139
+
+-------------------------------------------------------------------------------------------------------
+                                      |               Robust
+                       ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+--------------------------------------+----------------------------------------------------------------
+                         income_group |
+                       Middle income  |  -.4284897   2.326695    -0.18   0.854    -5.025086    4.168107
+                         High income  |    2.64386   2.710177     0.98   0.331    -2.710341     7.99806
+                                      |
+                        ln_gdp_pc_ppp |   .7177007   .2040731     3.52   0.001     .3145358    1.120866
+               ln_relative_food_price |  -1.513761    .541031    -2.80   0.006    -2.582617   -.4449052
+                        ln_population |  -.0693762    .043641    -1.59   0.114    -.1555929    .0168405
+                            urban_pct |   .0039596   .0044451     0.89   0.374     -.004822    .0127413
+                     dependency_ratio |  -.0073621   .0076127    -0.97   0.335    -.0224017    .0076775
+                                      |
+         income_group#c.ln_gdp_pc_ppp |
+                       Middle income  |   -.161716    .212022    -0.76   0.447    -.5805846    .2571526
+                         High income  |  -.5839581   .2508901    -2.33   0.021    -1.079614   -.0883021
+                                      |
+income_group#c.ln_relative_food_price |
+                       Middle income  |   1.204668   .6436074     1.87   0.063    -.0668369    2.476172
+                         High income  |   .8343941   .6423937     1.30   0.196    -.4347127    2.103501
+                                      |
+         income_group#c.ln_population |
+                       Middle income  |   .0612508   .0468243     1.31   0.193    -.0312549    .1537565
+                         High income  |   .0882534   .0479005     1.84   0.067    -.0063785    .1828852
+                                      |
+             income_group#c.urban_pct |
+                       Middle income  |   -.006336   .0049007    -1.29   0.198    -.0160177    .0033457
+                         High income  |  -.0022439   .0051839    -0.43   0.666    -.0124851    .0079973
+                                      |
+      income_group#c.dependency_ratio |
+                       Middle income  |    .005676   .0082703     0.69   0.494    -.0106627    .0220147
+                         High income  |   .0168846    .008508     1.98   0.049     .0000762     .033693
+                                      |
+                                _cons |   2.706357   2.220998     1.22   0.225    -1.681424    7.094139
+-------------------------------------------------------------------------------------------------------
+
+. estimates store GroupComparison
+
+. test (2.income_group#c.ln_gdp_pc_ppp = 0) (3.income_group#c.ln_gdp_pc_ppp = 0)
+
+ ( 1)  2.income_group#c.ln_gdp_pc_ppp = 0
+ ( 2)  3.income_group#c.ln_gdp_pc_ppp = 0
+
+       F(  2,   153) =    4.16
+            Prob > F =    0.0174
+
+. post `tests' ("All three income slopes equal") (r(F)) (r(df)) (r(df_r)) (r(p))
+
+. scalar h3_F = r(F)
+
+. scalar h3_df = r(df)
+
+. scalar h3_dfr = r(df_r)
+
+. scalar h3_p = r(p)
+
+. tempname joint
+
+. postfile `joint' str48 test double statistic df_num df_den p_value ///
+>     using "`out_dir'/H3_Joint_Test.dta", replace
+
+. post `joint' ("All three income slopes equal") (scalar(h3_F)) (scalar(h3_df)) (scalar(h3_dfr)) (scalar(h3_p))
+
+. postclose `joint'
+
+. 
+. estimates save "`out_dir'/GroupComparison.ster", replace
+file [original-project-directory]/Food_Demand_2017_Results/GroupComparison.ster saved
+
+. esttab GroupComparison using "`out_dir'/Table_H3_Interaction_Appendix.rtf", ///
+>     replace rtf b(3) se(3) onecell nogaps nobaselevels noomitted label ///
+>     star(* 0.10 ** 0.05 *** 0.01) nonumbers ///
+>     title("Appendix C. Fully interacted income-group regression") ///
+>     stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>     addnotes("Low income is the reference group. Interactions measure differences from low-income coefficients. Robust
+>  SEs in parentheses.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_H3_Interaction_Appendix.rtf)
+
+. esttab GroupComparison using "`out_dir'/Food_Demand_2017_All_Tables.rtf", ///
+>     append rtf b(3) se(3) onecell nogaps nobaselevels noomitted label ///
+>     star(* 0.10 ** 0.05 *** 0.01) nonumbers ///
+>     title("\page Appendix C. Fully interacted income-group regression") ///
+>     stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>     addnotes("Low income is the reference group. Interactions measure differences from low-income coefficients. Robust
+>  SEs in parentheses.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. 
+. 
+. tempname contrasts
+
+. postfile `contrasts' str24 comparison double difference se p_value ci_low ci_high ///
+>     using "`out_dir'/H3_Pairwise_Comparisons.dta", replace
+
+. lincom 2.income_group#c.ln_gdp_pc_ppp
+
+ ( 1)  2.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |   -.161716    .212022    -0.76   0.447    -.5805846    .2571526
+------------------------------------------------------------------------------
+
+. post `contrasts' ("Middle minus low") (r(estimate)) (r(se)) (r(p)) (r(lb)) (r(ub))
+
+. lincom 3.income_group#c.ln_gdp_pc_ppp
+
+ ( 1)  3.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |  -.5839581   .2508901    -2.33   0.021    -1.079614   -.0883021
+------------------------------------------------------------------------------
+
+. post `contrasts' ("High minus low") (r(estimate)) (r(se)) (r(p)) (r(lb)) (r(ub))
+
+. lincom 3.income_group#c.ln_gdp_pc_ppp - 2.income_group#c.ln_gdp_pc_ppp
+
+ ( 1)  - 2.income_group#c.ln_gdp_pc_ppp + 3.income_group#c.ln_gdp_pc_ppp = 0
+
+------------------------------------------------------------------------------
+ln_food_ex~c | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+         (1) |  -.4222421   .1568677    -2.69   0.008    -.7321485   -.1123358
+------------------------------------------------------------------------------
+
+. post `contrasts' ("High minus middle") (r(estimate)) (r(se)) (r(p)) (r(lb)) (r(ub))
+
+. postclose `contrasts'
+
+. preserve
+
+. * Table 5. H3 joint and pairwise tests.
+. use "`out_dir'/H3_Joint_Test.dta", clear
+
+. keep if test == "All three income slopes equal"
+(0 observations deleted)
+
+. label variable test "Null hypothesis"
+
+. label variable statistic "F statistic"
+
+. label variable df_num "Numerator df"
+
+. label variable df_den "Denominator df"
+
+. label variable p_value "p-value"
+
+. fd_data_table test statistic df_num df_den p_value, dir("`out_dir'") name(h3_joint) ///
+>     title("Table 5a. Joint test of equal income elasticities")
+(1 missing value generated)
+(1 real change made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_h3_joint.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. use "`out_dir'/H3_Pairwise_Comparisons.dta", clear
+
+. label variable comparison "Comparison"
+
+. label variable difference "Difference"
+
+. label variable se "Robust SE"
+
+. label variable p_value "p-value"
+
+. label variable ci_low "95% CI: lower"
+
+. label variable ci_high "95% CI: upper"
+
+. fd_data_table comparison difference se p_value ci_low ci_high, dir("`out_dir'") name(h3_pairs) ///
+>     title("Table 5b. Pairwise differences in income elasticities") ///
+>     note("Two-sided p-values are unadjusted for multiple comparisons. Fully interacted pooled model; its HC1 degrees-o
+> f-freedom adjustment differs from the separate regressions. The joint equality test is not an ordered-alternative test
+> .")
+(3 missing values generated)
+(3 real changes made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_h3_pairs.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. restore
+
+. * These are unadjusted, two-sided pairwise p-values; no ordered joint test.
+. 
+. * 5. DIAGNOSTICS: ordinary OLS is needed for Cook's D and leverage.
+. regress ln_food_exp_pc ln_gdp_pc_ppp ln_relative_food_price ///
+>     ln_population urban_pct dependency_ratio if main_sample == 1
+
+      Source |       SS           df       MS      Number of obs   =       171
+-------------+----------------------------------   F(5, 165)       =    111.97
+       Model |  59.9187627         5  11.9837525   Prob > F        =    0.0000
+    Residual |  17.6589488       165  .107023932   R-squared       =    0.7724
+-------------+----------------------------------   Adj R-squared   =    0.7655
+       Total |  77.5777115       170   .45633948   Root MSE        =    .32715
+
+----------------------------------------------------------------------------------------
+        ln_food_exp_pc | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .4622336   .0534662     8.65   0.000     .3566675    .5677996
+ln_relative_food_price |  -.3375969   .1840356    -1.83   0.068    -.7009651    .0257714
+         ln_population |   .0109754    .012598     0.87   0.385    -.0138986    .0358495
+             urban_pct |  -.0013465   .0016955    -0.79   0.428    -.0046942    .0020011
+      dependency_ratio |  -.0036127   .0023729    -1.52   0.130    -.0082979    .0010724
+                 _cons |   2.829772   .6352778     4.45   0.000      1.57545    4.084093
+----------------------------------------------------------------------------------------
+
+. estat vif
+
+    Variable |       VIF       1/VIF  
+-------------+----------------------
+ln_gdp_pc_~p |      5.79    0.172813
+dependency~o |      2.76    0.361875
+   urban_pct |      2.26    0.441831
+ln_relativ~e |      2.12    0.471010
+ln_populat~n |      1.09    0.915870
+-------------+----------------------
+    Mean VIF |      2.81
+
+. estimates store Baseline_Diagnostic_OLS
+
+. preserve
+
+. * Table 8. Recalculate baseline VIFs for a clean, labelled table.
+. use "`out_dir'/Food_Demand_2017_Final.dta", clear
+
+. local regressors "ln_gdp_pc_ppp ln_relative_food_price ln_population urban_pct dependency_ratio"
+
+. tempfile vif_table
+
+. tempname vf
+
+. postfile `vf' str32 variable double vif tolerance using `vif_table', replace
+(file [original-temp-directory]\ST_60cc_000007.tmp not found)
+
+. foreach v of local regressors {
+  2.     local other : list regressors - v
+  3.     quietly regress `v' `other' if main_sample == 1
+  4.     post `vf' ("`v'") (1/(1-e(r2))) (1-e(r2))
+  5. }
+
+. postclose `vf'
+
+. use `vif_table', clear
+
+. label variable variable "Regressor"
+
+. label variable vif "VIF"
+
+. label variable tolerance "Tolerance"
+
+. replace variable = "Log GDP per capita" if variable == "ln_gdp_pc_ppp"
+(1 real change made)
+
+. replace variable = "Log relative food price" if variable == "ln_relative_food_price"
+(1 real change made)
+
+. replace variable = "Log population" if variable == "ln_population"
+(1 real change made)
+
+. replace variable = "Urban population (%)" if variable == "urban_pct"
+(1 real change made)
+
+. replace variable = "Age dependency ratio (%)" if variable == "dependency_ratio"
+(1 real change made)
+
+. fd_data_table variable vif tolerance, dir("`out_dir'") name(vifs) title("Table 8. Baseline variance inflation factors"
+> )
+(5 missing values generated)
+(5 real changes made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_vifs.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. restore
+
+. estimates restore Baseline_Diagnostic_OLS
+(results Baseline_Diagnostic_OLS are active now)
+
+. estat hettest, rhs iid
+
+Breusch–Pagan/Cook–Weisberg test for heteroskedasticity 
+Assumption: i.i.d. error terms
+Variables: All independent variables
+
+H0: Constant variance
+
+    chi2(5) =   9.57
+Prob > chi2 = 0.0884
+
+. post `tests' ("Baseline constant error variance") (r(chi2)) (r(df)) (.) (r(p))
+
+. generate byte diagnostic_sample = e(sample)
+
+. local sample_n = e(N)
+
+. local parameters = e(rank)
+
+. predict double cooks_d if diagnostic_sample == 1, cooksd
+(24 missing values generated)
+
+. predict double leverage if diagnostic_sample == 1, hat
+(24 missing values generated)
+
+. generate byte influence_flag = ///
+>     (cooks_d > 4/`sample_n' | leverage > 2*`parameters'/`sample_n') if diagnostic_sample == 1
+(24 missing values generated)
+
+. list country_code country_name cooks_d leverage if influence_flag == 1, noobs
+
+  +-------------------------------------------------------------+
+  | count~de               country_name     cooks_d    leverage |
+  |-------------------------------------------------------------|
+  |      AGO                     Angola   .01573057   .07730939 |
+  |      ATG        Antigua and Barbuda   .00277204   .07788504 |
+  |      BDI                    Burundi   .02718625    .0476468 |
+  |      BMU                    Bermuda   .00693407   .07170153 |
+  |      BRA                     Brazil   .00088944   .07567826 |
+  |-------------------------------------------------------------|
+  |      BRN          Brunei Darussalam   .11349896    .0587348 |
+  |      CHN                      China   .04631966   .06719843 |
+  |      COD           Congo, Dem. Rep.   .03329737   .04877696 |
+  |      COG                Congo, Rep.   .04389337   .03900703 |
+  |      EGY           Egypt, Arab Rep.   .04474482   .06607636 |
+  |-------------------------------------------------------------|
+  |      GBR             United Kingdom   .00157073   .07414099 |
+  |      IND                      India   .00452948   .07969482 |
+  |      IRL                    Ireland   .03141656   .05568538 |
+  |      KNA        St. Kitts and Nevis   .00289149   .07372349 |
+  |      KOR                Korea, Rep.   .04871122   .05878695 |
+  |-------------------------------------------------------------|
+  |      LCA                  St. Lucia   .00008329   .07298215 |
+  |      LKA                  Sri Lanka   .00052743   .07452085 |
+  |      MDV                   Maldives   .02066974   .07283213 |
+  |      NER                      Niger   .02871042   .05421524 |
+  |      QAT                      Qatar   .04619454   .04169565 |
+  |-------------------------------------------------------------|
+  |      SGP                  Singapore   .03603591   .03019335 |
+  |      SYC                 Seychelles   .06877347   .04867179 |
+  |      TCA   Turks and Caicos Islands   .03282214   .07199935 |
+  +-------------------------------------------------------------+
+
+. preserve
+
+. keep if diagnostic_sample == 1
+(24 observations deleted)
+
+. keep country_code country_name cooks_d leverage influence_flag
+
+. export delimited using "`out_dir'/Influence_Screening.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Influence_Screening.csv saved
+
+. restore
+
+. preserve
+
+. * Table 9. Influence screening: retain flagged observations in the main analysis.
+. import delimited "`out_dir'/Influence_Screening.csv", varnames(1) clear
+(encoding automatically selected: ISO-8859-1)
+(5 vars, 171 obs)
+
+. keep if influence_flag == 1
+(148 observations deleted)
+
+. label variable country_code "Code"
+
+. label variable country_name "Economy"
+
+. label variable cooks_d "Cook's D"
+
+. label variable leverage "Leverage"
+
+. fd_data_table country_code country_name cooks_d leverage, dir("`out_dir'") name(influence) ///
+>     title("Table 9. Economies flagged for influence screening") ///
+>     note("Baseline OLS. Screening thresholds: Cook's D > 4/171 or leverage > 2(6)/171. A flag is not evidence of a dat
+> a error and does not trigger exclusion.")
+(23 missing values generated)
+(23 real changes made)
+(23 real changes made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_influence.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. restore
+
+. 
+. * Centre fitted values for numerical stability. Same polynomial span as uncentred powers.
+. predict double baseline_fitted if diagnostic_sample == 1, xb
+(24 missing values generated)
+
+. quietly summarize baseline_fitted if diagnostic_sample == 1, meanonly
+
+. generate double baseline_fc = baseline_fitted - r(mean)
+(24 missing values generated)
+
+. generate double baseline_fit2 = baseline_fc^2
+(24 missing values generated)
+
+. generate double baseline_fit3 = baseline_fc^3
+(24 missing values generated)
+
+. regress ln_food_exp_pc ln_gdp_pc_ppp ln_relative_food_price ///
+>     ln_population urban_pct dependency_ratio baseline_fit2 baseline_fit3 ///
+>     if diagnostic_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(7, 163)         =     148.59
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8213
+                                                Root MSE          =     .29164
+
+----------------------------------------------------------------------------------------
+                       |               Robust
+        ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-----------------------+----------------------------------------------------------------
+         ln_gdp_pc_ppp |   .4276701   .0581765     7.35   0.000     .3127933    .5425469
+ln_relative_food_price |  -.7032918   .2054271    -3.42   0.001    -1.108933   -.2976503
+         ln_population |   .0054581   .0130307     0.42   0.676    -.0202727    .0311889
+             urban_pct |  -.0007361   .0015042    -0.49   0.625    -.0037063     .002234
+      dependency_ratio |   .0020634   .0024468     0.84   0.400    -.0027682     .006895
+         baseline_fit2 |  -.4643702   .0785943    -5.91   0.000    -.6195643    -.309176
+         baseline_fit3 |  -.0258157   .0843227    -0.31   0.760    -.1923214    .1406901
+                 _cons |   3.144127   .6450938     4.87   0.000     1.870309    4.417945
+----------------------------------------------------------------------------------------
+
+. test baseline_fit2 baseline_fit3
+
+ ( 1)  baseline_fit2 = 0
+ ( 2)  baseline_fit3 = 0
+
+       F(  2,   163) =   21.70
+            Prob > F =    0.0000
+
+. post `tests' ("Baseline fitted powers jointly zero") (r(F)) (r(df)) (r(df_r)) (r(p))
+
+. estimates store Baseline_RESET_Auxiliary
+
+. esttab Baseline_RESET_Auxiliary using "`out_dir'/Table_Baseline_RESET_Auxiliary.rtf", ///
+>     replace rtf b(3) se(3) onecell nogaps nobaselevels noomitted star(* 0.10 ** 0.05 *** 0.01) ///
+>     title("Appendix A. Baseline functional-form auxiliary regression") nonumbers ///
+>     stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>     addnotes("Auxiliary diagnostic regression, not a preferred demand equation. Robust SEs in parentheses.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Baseline_RESET_Auxiliary.rtf)
+
+. esttab Baseline_RESET_Auxiliary using "`out_dir'/Food_Demand_2017_All_Tables.rtf", ///
+>     append rtf b(3) se(3) onecell nogaps nobaselevels noomitted star(* 0.10 ** 0.05 *** 0.01) ///
+>     title("\page Appendix A. Baseline functional-form auxiliary regression") nonumbers ///
+>     stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>     addnotes("Auxiliary diagnostic regression, not a preferred demand equation. Robust SEs in parentheses.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. 
+. 
+. estimates restore Quadratic
+(results Quadratic are active now)
+
+. predict double quad_fitted if e(sample), xb
+(24 missing values generated)
+
+. quietly summarize quad_fitted if e(sample), meanonly
+
+. generate double quad_fc = quad_fitted - r(mean)
+(24 missing values generated)
+
+. generate double quad_fit2 = quad_fc^2
+(24 missing values generated)
+
+. generate double quad_fit3 = quad_fc^3
+(24 missing values generated)
+
+. regress ln_food_exp_pc c.log_income_c##c.log_income_c ///
+>     ln_relative_food_price ln_population urban_pct dependency_ratio quad_fit2 quad_fit3 ///
+>     if main_sample == 1, vce(robust)
+
+Linear regression                               Number of obs     =        171
+                                                F(8, 162)         =     139.49
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8218
+                                                Root MSE          =      .2921
+
+-----------------------------------------------------------------------------------------------
+                              |               Robust
+               ln_food_exp_pc | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+------------------------------+----------------------------------------------------------------
+                 log_income_c |   .4087624   .0540532     7.56   0.000     .3020228    .5155021
+                              |
+c.log_income_c#c.log_income_c |  -.1589956   .0439749    -3.62   0.000    -.2458335   -.0721578
+                              |
+       ln_relative_food_price |  -.5102167   .2395804    -2.13   0.035      -.98332   -.0371134
+                ln_population |   .0040459   .0129353     0.31   0.755    -.0214978    .0295895
+                    urban_pct |  -.0005812    .001517    -0.38   0.702    -.0035769    .0024145
+             dependency_ratio |   .0002083   .0025713     0.08   0.936    -.0048693    .0052858
+                    quad_fit2 |   .2806226   .2176018     1.29   0.199    -.1490792    .7103243
+                    quad_fit3 |   .1139654   .0919742     1.24   0.217    -.0676575    .2955883
+                        _cons |   7.298557   .2497105    29.23   0.000      6.80545    7.791664
+-----------------------------------------------------------------------------------------------
+
+. test quad_fit2 quad_fit3
+
+ ( 1)  quad_fit2 = 0
+ ( 2)  quad_fit3 = 0
+
+       F(  2,   162) =    0.85
+            Prob > F =    0.4313
+
+. post `tests' ("Quadratic fitted powers jointly zero") (r(F)) (r(df)) (r(df_r)) (r(p))
+
+. estimates store Quadratic_RESET_Auxiliary
+
+. esttab Quadratic_RESET_Auxiliary using "`out_dir'/Table_Quadratic_RESET_Auxiliary.rtf", ///
+>     replace rtf b(3) se(3) onecell nogaps nobaselevels noomitted star(* 0.10 ** 0.05 *** 0.01) ///
+>     title("Appendix B. Quadratic functional-form auxiliary regression") nonumbers ///
+>     stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>     addnotes("Auxiliary diagnostic regression, not a preferred demand equation. Robust SEs in parentheses.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_Quadratic_RESET_Auxiliary.rtf)
+
+. esttab Quadratic_RESET_Auxiliary using "`out_dir'/Food_Demand_2017_All_Tables.rtf", ///
+>     append rtf b(3) se(3) onecell nogaps nobaselevels noomitted star(* 0.10 ** 0.05 *** 0.01) ///
+>     title("\page Appendix B. Quadratic functional-form auxiliary regression") nonumbers ///
+>     stats(N r2, fmt(0 3) labels("Observations" "R-squared")) ///
+>     addnotes("Auxiliary diagnostic regression, not a preferred demand equation. Robust SEs in parentheses.")
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. 
+. postclose `tests'
+
+. preserve
+
+. * Table 7. Diagnostics and the curvature test.
+. use "`out_dir'/Model_Tests.dta", clear
+
+. drop if test == "All three income slopes equal"
+(1 observation deleted)
+
+. generate str8 distribution = "F"
+
+. replace distribution = "Chi2" if test == "Baseline constant error variance"
+(1 real change made)
+
+. label variable test "Null hypothesis"
+
+. label variable distribution "Statistic type"
+
+. label variable statistic "Statistic"
+
+. label variable df_num "df 1"
+
+. label variable df_den "df 2"
+
+. label variable p_value "p-value"
+
+. fd_data_table test distribution statistic df_num df_den p_value, dir("`out_dir'") name(diagnostics) ///
+>     title("Table 7. Heteroskedasticity, curvature and functional-form checks") ///
+>     note("Constant-variance check uses estat hettest, rhs iid. Functional-form checks jointly test squared and cubed f
+> itted values using robust standard errors. Failing to reject does not establish correct specification.")
+(4 missing values generated)
+(4 real changes made)
+(4 real changes made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_diagnostics.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. restore
+
+. 
+. * 6. LEAVE-ONE-ECONOMY-OUT COEFFICIENT SENSITIVITY
+. * Keep the full-sample income centering constant fixed across omissions.
+. tempname loo
+
+. postfile `loo' str3 omitted double base_income base_price quad_curve quad_price ///
+>     using "`out_dir'/Food_Demand_2017_LOO.dta", replace
+
+. quietly levelsof country_code if main_sample == 1, local(countries)
+
+. foreach country of local countries {
+  2.     quietly regress ln_food_exp_pc ln_gdp_pc_ppp ln_relative_food_price ///
+>         ln_population urban_pct dependency_ratio ///
+>         if main_sample == 1 & country_code != "`country'", vce(robust)
+  3.     local b_income = _b[ln_gdp_pc_ppp]
+  4.     local b_price = _b[ln_relative_food_price]
+  5.     quietly regress ln_food_exp_pc c.log_income_c##c.log_income_c ///
+>         ln_relative_food_price ln_population urban_pct dependency_ratio ///
+>         if main_sample == 1 & country_code != "`country'", vce(robust)
+  6.     post `loo' ("`country'") (`b_income') (`b_price') ///
+>         (_b[c.log_income_c#c.log_income_c]) (_b[ln_relative_food_price])
+  7. }
+
+. postclose `loo'
+
+. preserve
+
+. use "`out_dir'/Food_Demand_2017_LOO.dta", clear
+
+. summarize base_income base_price quad_curve quad_price
+
+    Variable |        Obs        Mean    Std. dev.       Min        Max
+-------------+---------------------------------------------------------
+ base_income |        171    .4622252    .0047312    .443791    .492128
+  base_price |        171   -.3376207    .0163607  -.4117477    -.22487
+  quad_curve |        171   -.1220604     .001622    -.12725  -.1129319
+  quad_price |        171   -.6794134    .0159446  -.7480353  -.5777209
+
+. export delimited using "`out_dir'/Food_Demand_2017_LOO.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_LOO.csv saved
+
+. tempname ls
+
+. postfile `ls' str24 coefficient double full_sample N mean sd min max ///
+>     using "`out_dir'/LOO_Summary.dta", replace
+
+. foreach v in base_income base_price quad_curve quad_price {
+  2.     quietly summarize `v'
+  3.     post `ls' ("`v'") (scalar(full_`v')) (r(N)) (r(mean)) (r(sd)) (r(min)) (r(max))
+  4. }
+
+. postclose `ls'
+
+. restore
+
+. preserve
+
+. * Table 10. Leave-one-economy-out coefficient ranges.
+. use "`out_dir'/LOO_Summary.dta", clear
+
+. generate str55 parameter = coefficient
+
+. replace parameter = "Baseline: income coefficient" if coefficient == "base_income"
+(1 real change made)
+
+. replace parameter = "Baseline: relative-price coefficient" if coefficient == "base_price"
+(1 real change made)
+
+. replace parameter = "Quadratic: squared-income coefficient" if coefficient == "quad_curve"
+(1 real change made)
+
+. replace parameter = "Quadratic: relative-price coefficient" if coefficient == "quad_price"
+(1 real change made)
+
+. label variable parameter "Coefficient"
+
+. label variable full_sample "Full sample"
+
+. label variable N "Omissions"
+
+. label variable mean "Mean"
+
+. label variable sd "SD across omissions"
+
+. label variable min "Minimum"
+
+. label variable max "Maximum"
+
+. fd_data_table parameter full_sample N mean sd min max, dir("`out_dir'") name(loo) ///
+>     title("Table 10. Leave-one-economy-out sensitivity") ///
+>     note("Each of 171 runs omits one economy (N=170). The SD describes coefficient variation across omissions, not a r
+> egression standard error. Income centering is fixed at its full-sample value. This check assesses coefficient stabilit
+> y, not stability of every p-value.")
+(4 missing values generated)
+(4 real changes made)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Table_loo.rtf)
+(output written to [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_All_Tables.rtf)
+
+. restore
+
+. 
+. * 7. MACHINE-READABLE REGRESSION TABLES: robust SEs and unadjusted p-values
+. tempname coef
+
+. postfile `coef' str16 model str80 term double b se p_value ci_low ci_high N r2 ///
+>     using "`out_dir'/Regression_Coefficients.dta", replace
+
+. foreach model in Baseline Quadratic Group1 Group2 Group3 {
+  2.     estimates restore `model'
+  3.     local terms : colnames e(b)
+  4.     foreach term of local terms {
+  5.         local b = _b[`term']
+  6.         local se = _se[`term']
+  7.         local p = 2*ttail(e(df_r),abs(`b'/`se'))
+  8.         local critical = invttail(e(df_r),0.025)
+  9.         post `coef' ("`model'") ("`term'") (`b') (`se') (`p') ///
+>             (`b'-`critical'*`se') (`b'+`critical'*`se') (e(N)) (e(r2))
+ 10.     }
+ 11. }
+(results Baseline are active now)
+(results Quadratic are active now)
+(results Group1 are active now)
+(results Group2 are active now)
+(results Group3 are active now)
+
+. postclose `coef'
+
+. estimates table Baseline Quadratic, b(%9.4f) se(%9.4f) stats(N r2)
+
+--------------------------------------
+    Variable | Baseline    Quadratic  
+-------------+------------------------
+ln_gdp_pc_~p |    0.4622              
+             |    0.0596              
+ln_relativ~e |   -0.3376     -0.6794  
+             |    0.2055      0.1979  
+ln_populat~n |    0.0110      0.0056  
+             |    0.0129      0.0128  
+   urban_pct |   -0.0013     -0.0008  
+             |    0.0016      0.0015  
+dependency~o |   -0.0036      0.0013  
+             |    0.0025      0.0024  
+log_income_c |                0.4133  
+             |                0.0542  
+             |
+          c. |
+log_income_c#|
+          c. |
+log_income_c |               -0.1221  
+             |                0.0201  
+             |
+       _cons |    2.8298      7.3002  
+             |    0.6772      0.2473  
+-------------+------------------------
+           N |       171         171  
+          r2 |    0.7724      0.8201  
+--------------------------------------
+                          Legend: b/se
+
+. estimates table Group1 Group2 Group3, b(%9.4f) se(%9.4f) stats(N r2)
+
+--------------------------------------------------
+    Variable |  Group1      Group2      Group3    
+-------------+------------------------------------
+ln_gdp_pc_~p |    0.7177      0.5560      0.1337  
+             |    0.2201      0.0564      0.1458  
+ln_relativ~e |   -1.5138     -0.3091     -0.6794  
+             |    0.5835      0.3417      0.3460  
+ln_populat~n |   -0.0694     -0.0081      0.0189  
+             |    0.0471      0.0166      0.0197  
+   urban_pct |    0.0040     -0.0024      0.0017  
+             |    0.0048      0.0020      0.0027  
+dependency~o |   -0.0074     -0.0017      0.0095  
+             |    0.0082      0.0032      0.0038  
+       _cons |    2.7064      2.2779      5.3502  
+             |    2.3953      0.6797      1.5516  
+-------------+------------------------------------
+           N |        26          87          58  
+          r2 |    0.7214      0.5795      0.4518  
+--------------------------------------------------
+                                      Legend: b/se
+
+. 
+. foreach table in Regression_Coefficients H3_Joint_Test Model_Tests H3_Pairwise_Comparisons Income_Elasticities_Table L
+> OO_Summary {
+  2.     preserve
+  3.     use "`out_dir'/`table'.dta", clear
+  4.     export delimited using "`out_dir'/`table'.csv", replace
+  5.     restore
+  6. }
+file [original-project-directory]/Food_Demand_2017_Results/Regression_Coefficients.csv saved
+file [original-project-directory]/Food_Demand_2017_Results/H3_Joint_Test.csv saved
+file [original-project-directory]/Food_Demand_2017_Results/Model_Tests.csv saved
+file [original-project-directory]/Food_Demand_2017_Results/H3_Pairwise_Comparisons.csv saved
+file [original-project-directory]/Food_Demand_2017_Results/Income_Elasticities_Table.csv saved
+file [original-project-directory]/Food_Demand_2017_Results/LOO_Summary.csv saved
+
+. 
+. * Save the final analysis data separately from diagnostics and auxiliary regressions.
+. keep country_code country_name year food_exp_pc household_exp_pc food_pli household_pli ///
+>     gdp_pc_ppp population urban_pct dependency_ratio income_class_fy18 income_group ///
+>     relative_food_price main_sample group_sample merge_wdi merge_income ///
+>     ln_food_exp_pc ln_gdp_pc_ppp ln_relative_food_price ln_population log_income_c
+
+. sort country_code
+
+. save "`out_dir'/Food_Demand_2017_Final.dta", replace
+file [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_Final.dta saved
+
+. export delimited using "`out_dir'/Food_Demand_2017_Final.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Food_Demand_2017_Final.csv saved
+
+. preserve
+
+. keep if main_sample == 0
+(171 observations deleted)
+
+. export delimited using "`out_dir'/Excluded_From_Estimation.csv", replace
+file [original-project-directory]/Food_Demand_2017_Results/Excluded_From_Estimation.csv saved
+
+. restore
+
+. estimates restore Baseline
+(results Baseline are active now)
+
+. 
+. * Make wide tables fit on landscape A4 pages. filefilter uses \BS for a literal backslash.
+. * Format generated tables only
+. local table_files : dir "`out_dir'" files "Table_*.rtf"
+
+. local combined_file : dir "`out_dir'" files "Food_Demand_2017_All_Tables.rtf"
+
+. local reports `"`table_files' `combined_file'"'
+
+. 
+. foreach report of local reports {
+  2. 
+.     capture confirm file "`out_dir'/`report'"
+  3.     if _rc {
+  4.         display as text "Skipping unavailable table: `report'"
+  5.         continue
+  6.     }
+  7. 
+.     tempfile page_layout
+  8.     filefilter "`out_dir'/`report'" "`page_layout'", ///
+>         from("\BSdeflang1033") ///
+>         to("\BSpaperw16838\BSpaperh11906\BSlandscape\BSmargl720\BSmargr720\BSmargt720\BSmargb720\BSdeflang1033") repla
+> ce
+  9. 
+.     tempfile font_layout
+ 10.     filefilter "`page_layout'" "`font_layout'", ///
+>         from("\BSfs24") to("\BSfs20") replace
+ 11. 
+.     copy "`font_layout'" "`out_dir'/`report'", replace
+ 12. }
+
+. display "Finished. All analyses, clean tables and graphs are in: `out_dir'"
+Finished. All analyses, clean tables and graphs are in: [original-project-directory]/Food_Demand_2017_Results
+
+. display "Open Food_Demand_2017_All_Tables.rtf in Word; individual tables start with Table_."
+Open Food_Demand_2017_All_Tables.rtf in Word; individual tables start with Table_.
+
+. log close master_results
+      name:  master_results
+       log:  [original-project-directory]/Food_Demand_2017_Results/Full_Replication_Log.txt
+  log type:  text
+ closed on:  21 Nov 2026, 01:43:57
+------------------------------------------------------------------------------------------------------------------------
